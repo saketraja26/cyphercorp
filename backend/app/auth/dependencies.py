@@ -1,19 +1,17 @@
+import logging
+
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import decode_access_token
-from app.database.database import AsyncSessionLocal
+from app.database.database import get_db
 from app.models.user import User
 
+logger = logging.getLogger(__name__)
 
 bearer_scheme = HTTPBearer()
-
-
-async def get_db():
-    async with AsyncSessionLocal() as session:
-        yield session
 
 
 async def get_current_user(
@@ -22,16 +20,10 @@ async def get_current_user(
 ):
     token = credentials.credentials
 
-    print("\n========== AUTH DEBUG ==========")
-    print("TOKEN RECEIVED:", token[:30] + "..." if token else "NO TOKEN")
-
     try:
         user_id = decode_access_token(token)
-        print("DECODED USER ID:", user_id)
-
-    except ValueError as e:
-        print("TOKEN DECODE ERROR:", repr(e))
-
+    except ValueError:
+        logger.debug("Auth failed: invalid or expired token")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
@@ -44,18 +36,70 @@ async def get_current_user(
 
     user = result.scalar_one_or_none()
 
-    print("USER FOUND:", user is not None)
-
     if user is None:
-        print("NO USER FOR ID:", user_id)
-
+        logger.debug("Auth failed: no user found for id=%s", user_id)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    print("AUTH SUCCESS:", user.email)
-    print("================================\n")
+    from app.auth.guest import is_expired_guest
 
+    if is_expired_guest(user):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Guest session expired. Sign in to keep your work.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    logger.debug("Auth success: user_id=%s", user.id)
     return user
+
+
+async def get_registered_user(user: User = Depends(get_current_user)) -> User:
+    """Like get_current_user, but rejects anonymous guest sessions."""
+    if getattr(user, "is_guest", False):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This feature needs a saved account. Sign in to unlock it.",
+        )
+    return user
+
+
+async def check_workspace_permission(
+    workspace_id: int,
+    user_id: int,
+    allowed_roles: list[str],
+    db: AsyncSession,
+) -> bool:
+    """Verify that user belongs to workspace with required RBAC role permissions."""
+    from app.models.workspace import Membership, Workspace
+
+    # Check workspace ownership (owner is always admin)
+    ws_res = await db.execute(select(Workspace).where(Workspace.id == workspace_id))
+    ws = ws_res.scalar_one_or_none()
+    if ws and ws.owner_user_id == user_id:
+        return True
+
+    mem_res = await db.execute(
+        select(Membership).where(
+            Membership.workspace_id == workspace_id,
+            Membership.user_id == user_id,
+        )
+    )
+    membership = mem_res.scalar_one_or_none()
+    if not membership:
+        return False
+
+    user_role = membership.role.lower()
+    allowed_set = [r.lower() for r in allowed_roles]
+
+    if "viewer" in allowed_set:
+        return user_role in ["admin", "analyst", "viewer"]
+    elif "analyst" in allowed_set:
+        return user_role in ["admin", "analyst"]
+    elif "admin" in allowed_set:
+        return user_role == "admin"
+
+    return False

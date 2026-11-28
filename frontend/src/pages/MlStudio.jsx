@@ -18,6 +18,7 @@ import {
   Filter,
   ChevronDown,
   ChevronUp,
+  Sliders,
 } from "lucide-react";
 
 import {
@@ -112,6 +113,16 @@ const MODEL_DESCRIPTIONS = {
   },
 };
 
+const formatPct = (val) => {
+  if (val === undefined || val === null || isNaN(Number(val))) return "—";
+  return `${(Number(val) * 100).toFixed(1)}%`;
+};
+
+const formatScore = (val, decimals = 3) => {
+  if (val === undefined || val === null || isNaN(Number(val))) return "—";
+  return Number(val).toFixed(decimals);
+};
+
 function getFeatureDefinitions(result) {
   if (!result) return [];
   if (result.raw_features && result.raw_features.length > 0) {
@@ -189,7 +200,7 @@ function MlStudio() {
     const loadDatasets = async () => {
       try {
         const res = await getDatasets();
-        const list = res.data || [];
+        const list = res.data || (Array.isArray(res) ? res : []);
         setDatasets(list);
         if (!routeDatasetId && list.length > 0) {
           const defaultId = String(list[0].id);
@@ -230,6 +241,11 @@ function MlStudio() {
         }
       } catch (e) {
         console.warn("Failed to parse cached benchmark:", e);
+        try {
+          localStorage.removeItem(`ml_benchmark_${selectedDatasetId}`);
+        } catch {
+          // ignore
+        }
       }
     }
 
@@ -387,23 +403,25 @@ function MlStudio() {
   };
 
   const handleRunPrediction = async () => {
-    if (!mlResult?.model_file) return;
+    if (!selectedDatasetId) return;
 
     try {
       setPredicting(true);
       setError("");
+      const targetModelFile = mlResult?.model_file || mlResult?.model_filename || `ds_${selectedDatasetId}_model.joblib`;
       const res = await predictAutoMl(selectedDatasetId, {
-        model_file: mlResult.model_file,
+        model_file: targetModelFile,
         features: predictInputs,
       });
       setPredictionResult(res);
     } catch (err) {
       console.error("Prediction failed:", err);
-      setError(err.response?.data?.detail || "Prediction failed.");
+      setError(err.response?.data?.detail || "Prediction failed. Please ensure a model has been trained.");
     } finally {
       setPredicting(false);
     }
   };
+
 
   const handleLoadExample = () => {
     if (!mlResult) return;
@@ -532,26 +550,40 @@ function MlStudio() {
           </p>
         </div>
 
-        {/* Dataset Selector */}
-        <div className="dataset-selector-wrapper">
-          <label className="eyebrow">ACTIVE DATASET</label>
-          <div className="dataset-select-box">
-            <Database size={16} />
-            <select
-              value={selectedDatasetId ? String(selectedDatasetId) : ""}
-              onChange={(e) => handleDatasetChange(e.target.value)}
-            >
-              {datasets.length === 0 ? (
-                <option value="">No datasets found</option>
-              ) : (
-                datasets.map((d) => (
-                  <option key={d.id} value={String(d.id)}>
-                    {d.name} ({d.row_count} rows)
-                  </option>
-                ))
-              )}
-            </select>
+        {/* Dataset Selector & Data Cleaning Controls */}
+        <div className="dataset-selector-wrapper" style={{ display: "flex", gap: "10px", alignItems: "flex-end", flexWrap: "wrap" }}>
+          <div>
+            <label className="eyebrow">ACTIVE DATASET</label>
+            <div className="dataset-select-box">
+              <Database size={16} />
+              <select
+                value={selectedDatasetId ? String(selectedDatasetId) : ""}
+                onChange={(e) => handleDatasetChange(e.target.value)}
+              >
+                {datasets.length === 0 ? (
+                  <option value="">No datasets found</option>
+                ) : (
+                  datasets.map((d) => (
+                    <option key={d.id} value={String(d.id)}>
+                      {d.name} ({d.row_count} rows)
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
           </div>
+
+          {selectedDatasetId && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => navigate(`/studio/${selectedDatasetId}`)}
+              style={{ fontSize: "12px", padding: "8px 14px", display: "inline-flex", alignItems: "center", gap: "6px", height: "38px" }}
+            >
+              <Sliders size={14} />
+              <span>Data Cleaning &amp; Sanitization</span>
+            </button>
+          )}
         </div>
       </section>
 
@@ -616,17 +648,17 @@ function MlStudio() {
                 <div className="target-meta-box">
                   <div>
                     <span className="eyebrow">TASK TYPE</span>
-                    <strong className={`task-badge ${targetInfo.suggested_task}`}>
-                      {targetInfo.suggested_task.toUpperCase()}
+                    <strong className={`task-badge ${targetInfo.suggested_task || "classification"}`}>
+                      {(targetInfo.suggested_task || "classification").toUpperCase()}
                     </strong>
                   </div>
                   <div>
                     <span className="eyebrow">UNIQUE VALUES</span>
-                    <strong>{targetInfo.unique_count?.toLocaleString()}</strong>
+                    <strong>{targetInfo.unique_count?.toLocaleString() ?? "—"}</strong>
                   </div>
                   <div>
                     <span className="eyebrow">DATA TYPE</span>
-                    <code>{targetInfo.data_type}</code>
+                    <code>{targetInfo.data_type || "unknown"}</code>
                   </div>
                 </div>
 
@@ -868,8 +900,8 @@ function MlStudio() {
                 <strong>{mlResult.target_column}</strong> with a test score of{" "}
                 <span className="score-highlight">
                   {mlResult.problem_type === "classification"
-                    ? `F1: ${(mlResult.best_model_score * 100).toFixed(1)}%`
-                    : `R²: ${mlResult.best_model_score.toFixed(3)}`}
+                    ? `F1: ${formatPct(mlResult.best_model_score ?? mlResult.score)}`
+                    : `R²: ${formatScore(mlResult.best_model_score ?? mlResult.score, 3)}`}
                 </span>
               </p>
 
@@ -935,7 +967,7 @@ function MlStudio() {
                 <tbody>
                   {mlResult.leaderboard?.map((item, idx) => (
                     <tr
-                      key={item.model_name}
+                      key={item.model_name || idx}
                       className={idx === 0 ? "winning-row" : ""}
                     >
                       <td>
@@ -945,32 +977,32 @@ function MlStudio() {
                         <strong>{item.model_name}</strong>
                       </td>
                       <td className="mono">
-                        {item.cv_score_mean !== undefined
+                        {item.cv_score_mean !== undefined && item.cv_score_mean !== null
                           ? mlResult.problem_type === "classification"
-                            ? `${(item.cv_score_mean * 100).toFixed(1)}% ± ${(item.cv_score_std * 100).toFixed(1)}%`
-                            : `${item.cv_score_mean.toFixed(3)} ± ${item.cv_score_std.toFixed(2)}`
+                            ? `${formatPct(item.cv_score_mean)} ± ${formatPct(item.cv_score_std || 0)}`
+                            : `${formatScore(item.cv_score_mean, 3)} ± ${formatScore(item.cv_score_std || 0, 2)}`
                           : "Evaluated"}
                       </td>
                       {mlResult.problem_type === "classification" ? (
                         <>
                           <td>
-                            <strong>{(item.f1_score * 100).toFixed(1)}%</strong>
+                            <strong>{formatPct(item.f1_score ?? item.score)}</strong>
                           </td>
-                          <td>{(item.accuracy * 100).toFixed(1)}%</td>
-                          <td>{(item.precision * 100).toFixed(1)}%</td>
-                          <td>{(item.recall * 100).toFixed(1)}%</td>
+                          <td>{formatPct(item.accuracy)}</td>
+                          <td>{formatPct(item.precision)}</td>
+                          <td>{formatPct(item.recall)}</td>
                         </>
                       ) : (
                         <>
                           <td>
-                            <strong>{item.r2_score.toFixed(3)}</strong>
+                            <strong>{formatScore(item.r2_score ?? item.score, 3)}</strong>
                           </td>
-                          <td>{item.rmse.toFixed(2)}</td>
-                          <td>{item.mae.toFixed(2)}</td>
-                          <td>{item.mse.toFixed(2)}</td>
+                          <td>{formatScore(item.rmse, 2)}</td>
+                          <td>{formatScore(item.mae, 2)}</td>
+                          <td>{formatScore(item.mse, 2)}</td>
                         </>
                       )}
-                      <td className="mono">{item.training_time_ms} ms</td>
+                      <td className="mono">{item.training_time_ms ? `${item.training_time_ms} ms` : "—"}</td>
                       <td>
                         <button
                           type="button"
@@ -1541,31 +1573,31 @@ function MlStudio() {
                     <span className="eyebrow">CLASS PROBABILITY DISTRIBUTION</span>
                     <div className="probs-grid">
                       {Object.entries(predictionResult.probabilities).map(
-                        ([cls, prob]) => (
-                          <div
-                            className={`prob-item ${String(cls) === String(predictionResult.prediction)
-                                ? "winner-prob"
-                                : ""
-                              }`}
-                            key={cls}
-                          >
-                            <div className="prob-label">
-                              <span>
-                                {predictionResult.target_column} = <strong>{cls}</strong>
-                              </span>
-                              <strong>{(prob * 100).toFixed(1)}%</strong>
+                        ([cls, prob]) => {
+                          const numVal = Number(prob);
+                          const numericProb = isNaN(numVal) ? 0 : numVal <= 1.0 ? numVal * 100 : numVal;
+                          const isWinner = String(cls) === String(predictionResult.prediction);
+
+                          return (
+                            <div
+                              className={`prob-item ${isWinner ? "winner-prob" : ""}`}
+                              key={cls}
+                            >
+                              <div className="prob-label">
+                                <span>
+                                  {predictionResult.target_column} = <strong>{cls}</strong>
+                                </span>
+                                <strong>{numericProb.toFixed(1)}%</strong>
+                              </div>
+                              <div className="viz-bar-track">
+                                <div
+                                  className={`viz-bar-fill ${isWinner ? "highlight" : ""}`}
+                                  style={{ width: `${Math.max(4, Math.min(100, numericProb))}%` }}
+                                />
+                              </div>
                             </div>
-                            <div className="viz-bar-track">
-                              <div
-                                className={`viz-bar-fill ${String(cls) === String(predictionResult.prediction)
-                                    ? "highlight"
-                                    : ""
-                                  }`}
-                                style={{ width: `${Math.max(4, prob * 100)}%` }}
-                              />
-                            </div>
-                          </div>
-                        )
+                          );
+                        }
                       )}
                     </div>
                   </div>

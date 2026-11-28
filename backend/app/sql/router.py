@@ -1,14 +1,19 @@
+import asyncio
+import logging
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import List, Optional
+
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
-from sqlalchemy import select
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
 from app.database.database import get_db
-from app.models.dataset import Dataset
+from app.datasets.storage import get_dataset_or_404
+from app.models.query_history import QueryHistory
 from app.models.user import User
-from app.datasets.storage import ensure_dataset_file
 from app.sql.sql_engine import execute_sql_query, get_dataset_schema
 from app.sql.sql_generator import (
     explain_query_result,
@@ -17,6 +22,8 @@ from app.sql.sql_generator import (
     get_active_ai_provider,
 )
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(
     prefix="/datasets",
     tags=["SQL Analyst"],
@@ -24,9 +31,21 @@ router = APIRouter(
 
 
 class SqlQueryRequest(BaseModel):
-    query: str | None = None  # Natural language query
-    sql: str | None = None  # Raw SQL query
+    query: Optional[str] = None  # Natural language query
+    sql: Optional[str] = None  # Raw SQL query
     mode: str = "nl"  # "nl" or "raw_sql"
+
+
+class QueryHistoryResponse(BaseModel):
+    id: int
+    question: str
+    generated_sql: str
+    execution_time: Optional[int] = None
+    created_at: datetime
+
+    model_config = ConfigDict(
+        from_attributes=True
+    )
 
 
 @router.get("/{dataset_id}/sql/schema")
@@ -35,24 +54,10 @@ async def get_sql_schema(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(Dataset).where(
-            Dataset.id == dataset_id,
-            Dataset.user_id == current_user.id,
-        )
-    )
-    dataset = result.scalar_one_or_none()
-    if dataset is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Dataset not found.",
-        )
-
-    file_path = ensure_dataset_file(dataset)
-
+    dataset, file_path = await get_dataset_or_404(dataset_id, current_user.id, db)
     try:
-        schema = get_dataset_schema(str(file_path))
-        suggestions = generate_suggested_questions(schema)
+        schema = await asyncio.to_thread(get_dataset_schema, str(file_path))
+        suggestions = await asyncio.to_thread(generate_suggested_questions, schema)
         return {
             "dataset_id": dataset.id,
             "dataset_name": dataset.name,
@@ -73,22 +78,9 @@ async def execute_query_endpoint(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(Dataset).where(
-            Dataset.id == dataset_id,
-            Dataset.user_id == current_user.id,
-        )
-    )
-    dataset = result.scalar_one_or_none()
-    if dataset is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Dataset not found.",
-        )
-
-    file_path = ensure_dataset_file(dataset)
-    schema = get_dataset_schema(str(file_path))
-    suggested = generate_suggested_questions(schema)
+    dataset, file_path = await get_dataset_or_404(dataset_id, current_user.id, db)
+    schema = await asyncio.to_thread(get_dataset_schema, str(file_path))
+    suggested = await asyncio.to_thread(generate_suggested_questions, schema)
 
     # 1. Determine SQL to execute
     if payload.mode == "raw_sql" and payload.sql:
@@ -97,7 +89,7 @@ async def execute_query_endpoint(
     elif payload.query:
         question = payload.query.strip()
         try:
-            sql_to_run = generate_sql_from_nl(question, schema)
+            sql_to_run = await asyncio.to_thread(generate_sql_from_nl, question, schema)
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -112,9 +104,9 @@ async def execute_query_endpoint(
             detail="Please provide either a natural language query or a SQL query.",
         )
 
-    # 2. Execute SQL with strict validation
+    # 2. Execute SQL with strict validation (non-blocking thread)
     try:
-        query_result = execute_sql_query(str(file_path), sql_to_run)
+        query_result = await asyncio.to_thread(execute_sql_query, str(file_path), sql_to_run)
     except ValueError as val_err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -127,8 +119,23 @@ async def execute_query_endpoint(
         )
 
     # 3. Grounded Explanation
-    explanation = explain_query_result(question, query_result["sql"], query_result)
+    explanation = await asyncio.to_thread(explain_query_result, question, query_result["sql"], query_result)
     ai_provider = get_active_ai_provider()
+
+    # 4. Record to QueryHistory
+    try:
+        history_entry = QueryHistory(
+            user_id=current_user.id,
+            dataset_id=dataset.id,
+            question=question,
+            generated_sql=query_result["sql"],
+            execution_time=query_result.get("execution_time_ms"),
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        )
+        db.add(history_entry)
+        await db.commit()
+    except Exception as history_err:
+        logger.debug("Could not record query history: %s", history_err)
 
     return {
         "dataset_id": dataset.id,
@@ -146,3 +153,24 @@ async def execute_query_endpoint(
         "suggested_questions": suggested,
         "ai_provider": ai_provider,
     }
+
+
+@router.get("/{dataset_id}/sql/history", response_model=List[QueryHistoryResponse])
+async def get_query_history(
+    dataset_id: int,
+    limit: int = 20,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Retrieve recent SQL query history for the specified dataset."""
+    dataset, _ = await get_dataset_or_404(dataset_id, current_user.id, db)
+    result = await db.execute(
+        select(QueryHistory)
+        .where(
+            QueryHistory.dataset_id == dataset.id,
+            QueryHistory.user_id == current_user.id,
+        )
+        .order_by(desc(QueryHistory.created_at))
+        .limit(max(1, min(100, limit)))
+    )
+    return result.scalars().all()

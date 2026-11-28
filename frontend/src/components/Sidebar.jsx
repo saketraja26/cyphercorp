@@ -4,11 +4,15 @@ import {
   Sparkles,
   Terminal,
   Brain,
+  Sliders,
+  TrendingUp,
   Settings,
   LogOut,
   X,
   Home,
 } from "lucide-react";
+
+
 import { NavLink, Link, useNavigate } from "react-router-dom";
 import { logoutUser } from "../services/api";
 
@@ -76,6 +80,28 @@ function Sidebar({ isOpen = false, onClose }) {
             </NavLink>
 
             <NavLink
+              to="/studio"
+              className={({ isActive }) =>
+                `nav-item ${isActive ? "active" : ""}`
+              }
+              onClick={handleNavClick}
+            >
+              <Sliders size={17} />
+              <span>Data Studio</span>
+            </NavLink>
+
+            <NavLink
+              to="/forecast"
+              className={({ isActive }) =>
+                `nav-item ${isActive ? "active" : ""}`
+              }
+              onClick={handleNavClick}
+            >
+              <TrendingUp size={17} />
+              <span>Forecasting</span>
+            </NavLink>
+
+            <NavLink
               to="/analysis"
               className={({ isActive }) =>
                 `nav-item ${isActive ? "active" : ""}`
@@ -109,6 +135,8 @@ function Sidebar({ isOpen = false, onClose }) {
             </NavLink>
           </div>
 
+
+
           <div className="nav-section bottom">
             <span className="nav-label">SYSTEM</span>
 
@@ -133,6 +161,8 @@ function Sidebar({ isOpen = false, onClose }) {
               <Settings size={17} />
               <span>Settings</span>
             </NavLink>
+
+
 
             <button
               className="nav-item"

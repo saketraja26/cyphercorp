@@ -99,6 +99,46 @@ export const loginUser = async ({ email, password }) => {
   }
 };
 
+export const getStoredUser = () => {
+  try {
+    return JSON.parse(localStorage.getItem("user_info") || "null");
+  } catch {
+    return null;
+  }
+};
+
+export const isGuestSession = () =>
+  !!localStorage.getItem("access_token") && !!getStoredUser()?.is_guest;
+
+// Public guest-mode limits (session length, upload caps) for the website's trust copy.
+export const getGuestPolicy = async () => {
+  const response = await api.get("/auth/guest/policy");
+  return response.data;
+};
+
+// Open an anonymous workspace: no account, data is private and auto-deleted.
+export const startGuestSession = async () => {
+  const response = await api.post("/auth/guest");
+  localStorage.setItem("access_token", response.data.access_token);
+  localStorage.removeItem("admin_token");
+  localStorage.removeItem("user_role");
+  localStorage.removeItem("cached_datasets");
+  if (response.data.user) {
+    localStorage.setItem("user_info", JSON.stringify(response.data.user));
+  }
+  return response.data;
+};
+
+// Turn the current guest session into a saved account (all data is kept).
+export const upgradeGuest = async ({ name, email, password }) => {
+  const response = await api.post("/auth/guest/upgrade", { name, email, password });
+  localStorage.setItem("access_token", response.data.access_token);
+  if (response.data.user) {
+    localStorage.setItem("user_info", JSON.stringify(response.data.user));
+  }
+  return response.data;
+};
+
 export const registerUser = async ({ name, email, password }) => {
   const response = await api.post("/auth/register", { name, email, password });
   if (response.data.access_token) {
@@ -158,9 +198,20 @@ export const logoutUser = () => {
 
 let inFlightDatasetsPromise = null;
 
+const DATASET_CACHE_KEY = "cached_datasets";
+const DATASET_CACHE_TIME_KEY = "cached_datasets_timestamp";
+const DATASET_CACHE_TTL_MS = 30 * 1000; // 30 seconds TTL
+
 export const getCachedDatasets = () => {
   try {
-    const raw = localStorage.getItem("cached_datasets");
+    const rawTime = localStorage.getItem(DATASET_CACHE_TIME_KEY);
+    if (rawTime) {
+      const timestamp = parseInt(rawTime, 10);
+      if (Date.now() - timestamp > DATASET_CACHE_TTL_MS) {
+        return []; // Expired cache
+      }
+    }
+    const raw = localStorage.getItem(DATASET_CACHE_KEY);
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
@@ -170,12 +221,14 @@ export const getCachedDatasets = () => {
 export const setCachedDatasets = (datasets) => {
   try {
     if (Array.isArray(datasets)) {
-      localStorage.setItem("cached_datasets", JSON.stringify(datasets));
+      localStorage.setItem(DATASET_CACHE_KEY, JSON.stringify(datasets));
+      localStorage.setItem(DATASET_CACHE_TIME_KEY, String(Date.now()));
     }
   } catch (e) {
     console.warn("Could not cache datasets to localStorage", e);
   }
 };
+
 
 export const getDatasets = (forceRefresh = false) => {
   // Deduplicate concurrent in-flight requests
@@ -195,6 +248,36 @@ export const getDatasets = (forceRefresh = false) => {
     });
 
   return inFlightDatasetsPromise;
+};
+
+// Auto-generated plain-language findings for the latest (or given) dataset.
+export const getInsightsFeed = async (datasetId) => {
+  const response = await api.get("/datasets/insights-feed", {
+    params: datasetId ? { dataset_id: datasetId } : undefined,
+  });
+  return response.data;
+};
+
+// Dashboard "next best step" for the latest (or given) dataset.
+export const getNextStep = async (datasetId) => {
+  const response = await api.get("/datasets/next-step", {
+    params: datasetId ? { dataset_id: datasetId } : undefined,
+  });
+  return response.data;
+};
+
+// Built-in sample datasets (sales, churn, HR).
+export const getSamples = async () => {
+  const response = await api.get("/datasets/samples");
+  return response.data;
+};
+
+export const loadSample = async (key) => {
+  const response = await api.post(`/datasets/samples/${key}`);
+  // The dataset list changed; drop the short-lived cache so lists refresh.
+  localStorage.removeItem("cached_datasets");
+  localStorage.removeItem("cached_datasets_timestamp");
+  return response.data;
 };
 
 export const uploadDataset = async (file) => {
@@ -227,6 +310,112 @@ export const regenerateDatasetAiAnalysis = async (datasetId) => {
   const response = await api.post(`/datasets/${datasetId}/regenerate-ai-analysis`);
   return response.data;
 };
+
+// -------------------------
+// DATA STUDIO & PIPELINE SERVICES
+// -------------------------
+
+export const cleanDataset = async (datasetId, { mode = "automated", config = {}, preview_only = false }) => {
+  if (!datasetId) {
+    throw new Error("Dataset ID is missing");
+  }
+  const response = await api.post(`/datasets/${datasetId}/clean`, {
+    mode,
+    config,
+    preview_only,
+  });
+  return response.data;
+};
+
+export const getDatasetCleaningProfile = async (datasetId) => {
+  if (!datasetId) {
+    throw new Error("Dataset ID is missing");
+  }
+  const response = await api.get(`/datasets/${datasetId}/cleaning-profile`);
+  return response.data;
+};
+
+export const restoreOriginalDataset = async (datasetId) => {
+  if (!datasetId) {
+    throw new Error("Dataset ID is missing");
+  }
+  const response = await api.post(`/datasets/${datasetId}/restore-original`);
+  return response.data;
+};
+
+export const getForecastCandidates = async (datasetId) => {
+  if (!datasetId) {
+    throw new Error("Dataset ID is missing");
+  }
+  const response = await api.get(`/datasets/${datasetId}/forecast/candidates`);
+  return response.data;
+};
+
+export const runForecast = async (
+  datasetId,
+  { target_column, date_column, forecast_horizon = 30, frequency = "auto", model_type = "auto", confidence_interval = 0.95 }
+) => {
+  if (!datasetId) {
+    throw new Error("Dataset ID is missing");
+  }
+  const response = await api.post(`/datasets/${datasetId}/forecast`, {
+    target_column,
+    date_column,
+    forecast_horizon,
+    frequency,
+    model_type,
+    confidence_interval,
+  });
+  return response.data;
+};
+
+export const runScenarioForecast = async (
+  datasetId,
+  { query, chat_history = [], target_column = null, date_column = null, forecast_horizon = null, model_type = "auto" }
+) => {
+  if (!datasetId) {
+    throw new Error("Dataset ID is missing");
+  }
+  try {
+    const response = await api.post(`/datasets/${datasetId}/scenario-forecast`, {
+      query,
+      chat_history,
+      target_column,
+      date_column,
+      forecast_horizon,
+      model_type,
+    });
+    return response.data;
+  } catch (err) {
+    if (err.response?.status === 404) {
+      const fallbackResponse = await api.post(`/api/v1/scenario-forecast`, {
+        dataset_id: datasetId,
+        query,
+        chat_history,
+        target_column,
+        date_column,
+        forecast_horizon,
+        model_type,
+      });
+      return fallbackResponse.data;
+    }
+    throw err;
+  }
+};
+
+
+export const exportDataset = async (datasetId, format = "csv") => {
+
+  if (!datasetId) {
+    throw new Error("Dataset ID is missing");
+  }
+  const response = await api.get(`/datasets/${datasetId}/export`, {
+    params: { format },
+    responseType: "blob",
+  });
+  return response;
+};
+
 
 // -------------------------
 // SQL ANALYST SERVICES
@@ -314,6 +503,38 @@ export const predictAutoMl = async (
   );
   return response.data;
 };
+
+// -------------------------
+// ASYNC JOB SERVICES
+// -------------------------
+
+export const getJobStatus = async (jobId) => {
+  if (!jobId) {
+    throw new Error("Job ID is missing");
+  }
+  const response = await api.get(`/jobs/${jobId}`);
+  return response.data;
+};
+
+export const pollJobStatus = async (jobId, onProgress = null, intervalMs = 1500, maxAttempts = 200) => {
+  let attempts = 0;
+  while (attempts < maxAttempts) {
+    const job = await getJobStatus(jobId);
+    if (onProgress && typeof onProgress === "function") {
+      onProgress(job);
+    }
+    if (job.status === "done") {
+      return job.result;
+    }
+    if (job.status === "failed") {
+      throw new Error(job.error || job.message || "Background job failed.");
+    }
+    attempts += 1;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  throw new Error("Job status polling timed out.");
+};
+
 
 // -------------------------
 // ADMIN SERVICES

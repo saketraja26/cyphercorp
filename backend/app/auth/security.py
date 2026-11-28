@@ -5,25 +5,8 @@ from pathlib import Path
 import bcrypt
 import httpx
 from jose import JWTError, jwt
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
-_ENV_PATH = _BACKEND_DIR / ".env"
-
-
-class AuthSettings(BaseSettings):
-    jwt_secret_key: str = "default_secret_key_change_in_production"
-    jwt_algorithm: str = "HS256"
-    jwt_access_token_expire_minutes: int = 60 * 24 * 7  # 7 days for smooth UX
-    google_client_id: str | None = None
-
-    model_config = SettingsConfigDict(
-        env_file=[str(_ENV_PATH), ".env", "backend/.env"],
-        extra="ignore",
-    )
-
-
-settings = AuthSettings()
+from app.config import settings
 
 
 def hash_password(password: str) -> str:

@@ -1,0 +1,533 @@
+{
+  "analysis": {
+    "dataset": "sample_customer_churn",
+    "rows": 1500,
+    "columns": 9,
+    "health_score": 95.0,
+    "missing": [
+      {
+        "column": "age",
+        "pct": 14.0
+      }
+    ],
+    "strip": {
+      "column": "support_tickets",
+      "lower": -0.5,
+      "upper": 3.5,
+      "outlier_count": 119,
+      "points": [
+        {
+          "v": 5.0,
+          "outlier": true
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 4.0,
+          "outlier": true
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 2.0,
+          "outlier": false
+        },
+        {
+          "v": 3.0,
+          "outlier": false
+        },
+        {
+          "v": 0.0,
+          "outlier": false
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 4.0,
+          "outlier": true
+        },
+        {
+          "v": 0.0,
+          "outlier": false
+        },
+        {
+          "v": 2.0,
+          "outlier": false
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 0.0,
+          "outlier": false
+        },
+        {
+          "v": 0.0,
+          "outlier": false
+        },
+        {
+          "v": 3.0,
+          "outlier": false
+        },
+        {
+          "v": 0.0,
+          "outlier": false
+        },
+        {
+          "v": 3.0,
+          "outlier": false
+        },
+        {
+          "v": 3.0,
+          "outlier": false
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 0.0,
+          "outlier": false
+        },
+        {
+          "v": 2.0,
+          "outlier": false
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 2.0,
+          "outlier": false
+        },
+        {
+          "v": 2.0,
+          "outlier": false
+        },
+        {
+          "v": 0.0,
+          "outlier": false
+        },
+        {
+          "v": 5.0,
+          "outlier": true
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 0.0,
+          "outlier": false
+        },
+        {
+          "v": 2.0,
+          "outlier": false
+        },
+        {
+          "v": 2.0,
+          "outlier": false
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 2.0,
+          "outlier": false
+        },
+        {
+          "v": 0.0,
+          "outlier": false
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 2.0,
+          "outlier": false
+        },
+        {
+          "v": 2.0,
+          "outlier": false
+        },
+        {
+          "v": 0.0,
+          "outlier": false
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 0.0,
+          "outlier": false
+        },
+        {
+          "v": 3.0,
+          "outlier": false
+        },
+        {
+          "v": 3.0,
+          "outlier": false
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 2.0,
+          "outlier": false
+        },
+        {
+          "v": 4.0,
+          "outlier": true
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 2.0,
+          "outlier": false
+        },
+        {
+          "v": 1.0,
+          "outlier": false
+        },
+        {
+          "v": 4.0,
+          "outlier": true
+        },
+        {
+          "v": 3.0,
+          "outlier": false
+        },
+        {
+          "v": 3.0,
+          "outlier": false
+        },
+        {
+          "v": 0.0,
+          "outlier": false
+        },
+        {
+          "v": 4.0,
+          "outlier": true
+        },
+        {
+          "v": 2.0,
+          "outlier": false
+        }
+      ],
+      "min": 0.0,
+      "max": 8.0
+    }
+  },
+  "sql": {
+    "question": "Which contract type churns the most?",
+    "sql": "SELECT contract_type, ROUND(100.0 * AVG(CASE WHEN churned = 'Yes' THEN 1 ELSE 0 END), 1) AS churn_rate_pct FROM sample_customer_churn GROUP BY contract_type ORDER BY churn_rate_pct DESC",
+    "executed_sql": "SELECT contract_type, ROUND(100.0 * AVG(CASE WHEN churned = 'Yes' THEN 1 ELSE 0 END), 1) AS churn_rate_pct FROM dataset GROUP BY contract_type ORDER BY churn_rate_pct DESC LIMIT 1000",
+    "columns": [
+      "contract_type",
+      "churn_rate_pct"
+    ],
+    "rows": [
+      {
+        "contract_type": "Month-to-month",
+        "churn_rate_pct": 32.2
+      },
+      {
+        "contract_type": "Two year",
+        "churn_rate_pct": 13.1
+      },
+      {
+        "contract_type": "One year",
+        "churn_rate_pct": 12.9
+      }
+    ],
+    "execution_time_ms": 30.53
+  },
+  "automl": {
+    "target": "churned",
+    "problem_type": "classification",
+    "champion": "Gradient Boosting",
+    "leaderboard": [
+      {
+        "model_name": "Gradient Boosting",
+        "accuracy": 0.8067,
+        "precision": 0.7901,
+        "recall": 0.8067,
+        "f1_score": 0.7902,
+        "cv_score_mean": 0.7752,
+        "cv_score_std": 0.0236,
+        "confusion_matrix": [
+          [
+            213,
+            16
+          ],
+          [
+            42,
+            29
+          ]
+        ],
+        "training_time_ms": 142.84,
+        "score": 0.7902
+      },
+      {
+        "model_name": "XGBoost Classifier",
+        "accuracy": 0.8033,
+        "precision": 0.7857,
+        "recall": 0.8033,
+        "f1_score": 0.7857,
+        "cv_score_mean": 0.7752,
+        "cv_score_std": 0.0223,
+        "confusion_matrix": [
+          [
+            213,
+            16
+          ],
+          [
+            43,
+            28
+          ]
+        ],
+        "training_time_ms": 30.86,
+        "score": 0.7857
+      },
+      {
+        "model_name": "Random Forest Classifier",
+        "accuracy": 0.77,
+        "precision": 0.749,
+        "recall": 0.77,
+        "f1_score": 0.7551,
+        "cv_score_mean": 0.7886,
+        "cv_score_std": 0.0123,
+        "confusion_matrix": [
+          [
+            205,
+            24
+          ],
+          [
+            45,
+            26
+          ]
+        ],
+        "training_time_ms": 87.88,
+        "score": 0.7551
+      },
+      {
+        "model_name": "HistGradient Boosting",
+        "accuracy": 0.7367,
+        "precision": 0.7328,
+        "recall": 0.7367,
+        "f1_score": 0.7347,
+        "cv_score_mean": 0.7741,
+        "cv_score_std": 0.014,
+        "confusion_matrix": [
+          [
+            191,
+            38
+          ],
+          [
+            41,
+            30
+          ]
+        ],
+        "training_time_ms": 183.62,
+        "score": 0.7347
+      },
+      {
+        "model_name": "Extra Trees Classifier",
+        "accuracy": 0.7067,
+        "precision": 0.7324,
+        "recall": 0.7067,
+        "f1_score": 0.7172,
+        "cv_score_mean": 0.7602,
+        "cv_score_std": 0.022,
+        "confusion_matrix": [
+          [
+            176,
+            53
+          ],
+          [
+            35,
+            36
+          ]
+        ],
+        "training_time_ms": 76.69,
+        "score": 0.7172
+      },
+      {
+        "model_name": "Logistic Regression",
+        "accuracy": 0.69,
+        "precision": 0.7529,
+        "recall": 0.69,
+        "f1_score": 0.7095,
+        "cv_score_mean": 0.7375,
+        "cv_score_std": 0.0073,
+        "confusion_matrix": [
+          [
+            162,
+            67
+          ],
+          [
+            26,
+            45
+          ]
+        ],
+        "training_time_ms": 4.39,
+        "score": 0.7095
+      },
+      {
+        "model_name": "Decision Tree",
+        "accuracy": 0.6733,
+        "precision": 0.726,
+        "recall": 0.6733,
+        "f1_score": 0.6918,
+        "cv_score_mean": 0.6842,
+        "cv_score_std": 0.0307,
+        "confusion_matrix": [
+          [
+            163,
+            66
+          ],
+          [
+            32,
+            39
+          ]
+        ],
+        "training_time_ms": 4.52,
+        "score": 0.6918
+      }
+    ]
+  },
+  "audiences": [
+    {
+      "key": "founder",
+      "label": "Founder",
+      "who": "You run the business and live in spreadsheets. You need answers, not a data team.",
+      "sample": "sales",
+      "dataset": "sample_retail_sales",
+      "question": "Which region earns the least revenue?",
+      "sql": "SELECT region, ROUND(SUM(revenue), 0) AS total_revenue FROM sample_retail_sales GROUP BY region ORDER BY total_revenue ASC",
+      "executed_sql": "SELECT region, ROUND(SUM(revenue), 0) AS total_revenue FROM dataset GROUP BY region ORDER BY total_revenue ASC LIMIT 1000",
+      "columns": [
+        "region",
+        "total_revenue"
+      ],
+      "rows": [
+        {
+          "region": "West",
+          "total_revenue": 141045.0
+        },
+        {
+          "region": "South",
+          "total_revenue": 221507.0
+        },
+        {
+          "region": "East",
+          "total_revenue": 238783.0
+        },
+        {
+          "region": "North",
+          "total_revenue": 292295.0
+        }
+      ],
+      "answer": "West earns the least: $141,045, 52% below North, the top region."
+    },
+    {
+      "key": "analyst",
+      "label": "Analyst",
+      "who": "You are asked a new question every day and the export is never clean.",
+      "sample": "churn",
+      "dataset": "sample_customer_churn",
+      "question": "Is churn higher for customers inactive 60+ days?",
+      "sql": "SELECT CASE WHEN days_since_last_login >= 60 THEN 'Inactive 60+ days' ELSE 'Active' END AS segment, ROUND(100.0 * AVG(CASE WHEN churned = 'Yes' THEN 1 ELSE 0 END), 1) AS churn_rate_pct, COUNT(*) AS customers FROM sample_customer_churn GROUP BY segment ORDER BY churn_rate_pct DESC",
+      "executed_sql": "SELECT CASE WHEN days_since_last_login >= 60 THEN 'Inactive 60+ days' ELSE 'Active' END AS segment, ROUND(100.0 * AVG(CASE WHEN churned = 'Yes' THEN 1 ELSE 0 END), 1) AS churn_rate_pct, COUNT(*) AS customers FROM dataset GROUP BY segment ORDER BY churn_rate_pct DESC LIMIT 1000",
+      "columns": [
+        "segment",
+        "churn_rate_pct",
+        "customers"
+      ],
+      "rows": [
+        {
+          "segment": "Inactive 60+ days",
+          "churn_rate_pct": 48.1,
+          "customers": 430
+        },
+        {
+          "segment": "Active",
+          "churn_rate_pct": 13.7,
+          "customers": 1070
+        }
+      ],
+      "answer": "Yes. Inactive 60+ days customers churn at 48.1% versus 13.7% for the rest, 3.5x as often."
+    },
+    {
+      "key": "student",
+      "label": "Student",
+      "who": "You are learning data work and want to see how an answer is found, not just the answer.",
+      "sample": "hr",
+      "dataset": "sample_hr_employees",
+      "question": "Do people who work more overtime leave more often?",
+      "sql": "SELECT CASE WHEN overtime_hours > 10 THEN 'Over 10 h overtime' ELSE '10 h or less' END AS overtime, ROUND(100.0 * AVG(CASE WHEN left_company = 'Yes' THEN 1 ELSE 0 END), 1) AS left_pct, COUNT(*) AS employees FROM sample_hr_employees GROUP BY overtime ORDER BY left_pct DESC",
+      "executed_sql": "SELECT CASE WHEN overtime_hours > 10 THEN 'Over 10 h overtime' ELSE '10 h or less' END AS overtime, ROUND(100.0 * AVG(CASE WHEN left_company = 'Yes' THEN 1 ELSE 0 END), 1) AS left_pct, COUNT(*) AS employees FROM dataset GROUP BY overtime ORDER BY left_pct DESC LIMIT 1000",
+      "columns": [
+        "overtime",
+        "left_pct",
+        "employees"
+      ],
+      "rows": [
+        {
+          "overtime": "Over 10 h overtime",
+          "left_pct": 23.1,
+          "employees": 173
+        },
+        {
+          "overtime": "10 h or less",
+          "left_pct": 15.5,
+          "employees": 637
+        }
+      ],
+      "answer": "Yes. 23.1% of people with over 10 h overtime left, versus 15.5% of the rest."
+    }
+  ]
+}

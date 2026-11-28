@@ -144,8 +144,8 @@ export default function CorrelationHeatmap({
                 {activeInspection.isDiagonal
                   ? "Perfect self-correlation (same feature)."
                   : activeInspection.isPos
-                  ? `Positive relationship: as ${activeInspection.rowCol} increases, ${activeInspection.colCol} tends to increase.`
-                  : `Inverse relationship: as ${activeInspection.rowCol} increases, ${activeInspection.colCol} tends to decrease.`}
+                    ? `Positive relationship: as ${activeInspection.rowCol} increases, ${activeInspection.colCol} tends to increase.`
+                    : `Inverse relationship: as ${activeInspection.rowCol} increases, ${activeInspection.colCol} tends to decrease.`}
               </span>
             </div>
           </div>
@@ -209,9 +209,8 @@ export default function CorrelationHeatmap({
                     return (
                       <td
                         key={colCol}
-                        className={`heatmap-cell ${isDiagonal ? "diagonal" : ""} ${
-                          isCellActive ? "active-cell" : ""
-                        }`}
+                        className={`heatmap-cell ${isDiagonal ? "diagonal" : ""} ${isCellActive ? "active-cell" : ""
+                          }`}
                         style={styles}
                         onMouseEnter={() =>
                           setHoveredCell({
@@ -229,13 +228,13 @@ export default function CorrelationHeatmap({
                             prev?.rowCol === rowCol && prev?.colCol === colCol
                               ? null
                               : {
-                                  rowCol,
-                                  colCol,
-                                  value: val,
-                                  strength: cellInfo.strength,
-                                  isPos: cellInfo.isPos,
-                                  isDiagonal,
-                                }
+                                rowCol,
+                                colCol,
+                                value: val,
+                                strength: cellInfo.strength,
+                                isPos: cellInfo.isPos,
+                                isDiagonal,
+                              }
                           )
                         }
                         title={`${rowCol} vs ${colCol}: ${val > 0 ? `+${val.toFixed(3)}` : val.toFixed(3)} (${cellInfo.strength})`}

@@ -11,6 +11,7 @@ import {
 
 import { getCachedDatasets, getDatasets, uploadDataset } from "../services/api";
 import SEOHead from "../components/SEOHead";
+import SamplePicker from "../components/SamplePicker";
 
 function Datasets() {
   const navigate = useNavigate();
@@ -193,6 +194,8 @@ function Datasets() {
           <span>{successMsg}</span>
         </section>
       )}
+
+      <SamplePicker />
 
       <section className="datasets-section">
         <div className="section-heading">

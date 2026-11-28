@@ -3,9 +3,12 @@ import { useEffect, useState } from "react";
 
 import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
+import GuestBanner from "./components/GuestBanner";
 
 import Dashboard from "./pages/Dashboard";
 import Datasets from "./pages/Datasets";
+import DataStudio from "./pages/DataStudio";
+import Forecast from "./pages/Forecast";
 import Analysis from "./pages/Analysis";
 import SqlAnalyst from "./pages/SqlAnalyst";
 import MlStudio from "./pages/MlStudio";
@@ -16,6 +19,7 @@ import AdminLogin from "./pages/AdminLogin";
 import AdminDashboard from "./pages/AdminDashboard";
 
 import { warmUpBackend } from "./services/api";
+import ErrorBoundary from "./components/ErrorBoundary";
 
 function ProtectedLayout() {
   const token = localStorage.getItem("access_token");
@@ -36,22 +40,32 @@ function ProtectedLayout() {
           onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
         />
 
-        <Routes>
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/datasets" element={<Datasets />} />
-          <Route path="/analysis" element={<Analysis />} />
-          <Route path="/analysis/:datasetId" element={<Analysis />} />
-          <Route path="/sql" element={<SqlAnalyst />} />
-          <Route path="/sql/:datasetId" element={<SqlAnalyst />} />
-          <Route path="/ml" element={<MlStudio />} />
-          <Route path="/ml/:datasetId" element={<MlStudio />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
+        <GuestBanner />
+
+        <ErrorBoundary>
+          <Routes>
+            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/datasets" element={<Datasets />} />
+            <Route path="/studio" element={<DataStudio />} />
+            <Route path="/studio/:datasetId" element={<DataStudio />} />
+            <Route path="/forecast" element={<Forecast />} />
+            <Route path="/forecast/:datasetId" element={<Forecast />} />
+            <Route path="/analysis" element={<Analysis />} />
+            <Route path="/analysis/:datasetId" element={<Analysis />} />
+            <Route path="/sql" element={<SqlAnalyst />} />
+            <Route path="/sql/:datasetId" element={<SqlAnalyst />} />
+            <Route path="/ml" element={<MlStudio />} />
+            <Route path="/ml/:datasetId" element={<MlStudio />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
+        </ErrorBoundary>
       </div>
     </div>
   );
 }
+
+
 
 function App() {
   useEffect(() => {

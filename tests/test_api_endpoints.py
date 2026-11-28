@@ -135,6 +135,35 @@ class TestApiEndpoints(unittest.TestCase):
         self.assertEqual(parsed["status"], "cached")
         self.assertIn("summary", parsed)
 
+    def test_automl_prediction_api(self):
+        from app.ml.trainer import train_automl_pipeline, MODELS_DIR
+        df = pd.DataFrame({
+            "age": [25, 30, 35, 40, 45, 50, 55, 60],
+            "income": [50000, 60000, 75000, 80000, 95000, 110000, 120000, 135000],
+            "churn": ["No", "No", "No", "No", "Yes", "Yes", "Yes", "Yes"],
+        })
+        with tempfile.NamedTemporaryFile(suffix=".csv", delete=False, mode="w", newline="") as f:
+            df.to_csv(f.name, index=False)
+            csv_path = f.name
+
+        try:
+            res = train_automl_pipeline(csv_path, target_column="churn", dataset_id=888)
+            self.assertIn("model_file", res)
+
+            # Test predict API logic
+            from app.ml.predictor import predict_sample
+            pred = predict_sample(res["model_file"], {"age": 42, "income": 90000})
+            self.assertIn("prediction", pred)
+            self.assertIn("explanation", pred)
+            self.assertIn("feature_attributions", pred)
+
+            if os.path.exists(res["model_file"]):
+                os.remove(res["model_file"])
+        finally:
+            if os.path.exists(csv_path):
+                os.remove(csv_path)
+
 
 if __name__ == "__main__":
     unittest.main()
+

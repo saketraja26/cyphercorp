@@ -5,6 +5,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from app.sql.sql_validator import validate_sql
+from app.datasets.query_engine import (
+    get_dataset_schema_duckdb,
+    execute_sql_duckdb,
+)
 
 
 def _sanitize_val(val: Any) -> Any:
@@ -21,7 +25,13 @@ def _sanitize_val(val: Any) -> Any:
 
 
 def get_dataset_schema(file_path: str) -> dict[str, Any]:
-    """Extract table schema, types, and sample rows for SQL generation."""
+    """Extract table schema, types, and sample rows for SQL generation using DuckDB."""
+    try:
+        return get_dataset_schema_duckdb(file_path)
+    except Exception:
+        pass
+
+    # Fallback to Pandas
     df = pd.read_csv(file_path, nrows=50)
 
     # Total row count
@@ -72,12 +82,17 @@ def get_dataset_schema(file_path: str) -> dict[str, Any]:
 
 def execute_sql_query(file_path: str, sql_query: str) -> dict[str, Any]:
     """
-    Safely execute a validated SQL query against the CSV dataset.
-    Scans 100% of the dataset records and returns query execution metrics,
-    column descriptors, and row records.
+    Safely execute a validated SQL query against the dataset using DuckDB.
+    Scans dataset directly without loading full DataFrames into Pandas memory.
     """
     validated_sql = validate_sql(sql_query)
 
+    try:
+        return execute_sql_duckdb(file_path, validated_sql)
+    except Exception:
+        pass
+
+    # Fallback to in-memory SQLite
     df = pd.read_csv(file_path)
     total_dataset_rows = len(df)
 
@@ -86,10 +101,8 @@ def execute_sql_query(file_path: str, sql_query: str) -> dict[str, Any]:
         agg in upper_sql for agg in ("COUNT(", "SUM(", "AVG(", "MIN(", "MAX(", "GROUP BY")
     )
 
-    # Create isolated in-memory SQLite connection
     conn = sqlite3.connect(":memory:")
     try:
-        # Load full dataset into in-memory SQLite table
         df.to_sql("dataset", conn, if_exists="replace", index=False)
 
         start_time = time.perf_counter()
@@ -100,7 +113,6 @@ def execute_sql_query(file_path: str, sql_query: str) -> dict[str, Any]:
 
         column_names = [desc[0] for desc in cursor.description] if cursor.description else []
 
-        # Convert rows to dictionaries
         formatted_rows = [
             {column_names[i]: _sanitize_val(val) for i, val in enumerate(row)}
             for row in raw_rows
@@ -123,3 +135,4 @@ def execute_sql_query(file_path: str, sql_query: str) -> dict[str, Any]:
         raise ValueError(f"Database error: {str(exc)}") from exc
     finally:
         conn.close()
+

@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
 
 from sqlalchemy import DateTime, ForeignKey, JSON, String
 from sqlalchemy.orm import Mapped, mapped_column
@@ -30,18 +31,18 @@ class MLModel(Base):
         nullable=False,
     )
 
-    metrics: Mapped[dict] = mapped_column(
+    metrics: Mapped[Dict[str, Any]] = mapped_column(
         JSON,
         nullable=False,
     )
 
-    mlflow_run_id: Mapped[str | None] = mapped_column(
+    mlflow_run_id: Mapped[Optional[str]] = mapped_column(
         String(255),
         nullable=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime,
-        default=datetime.utcnow,
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )

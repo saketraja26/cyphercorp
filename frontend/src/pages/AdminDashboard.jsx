@@ -145,8 +145,8 @@ function AdminDashboard() {
                 {activeProvider === "auto"
                   ? "Auto (Intelligent Failover)"
                   : activeProvider === "openai"
-                  ? "OpenAI (Direct)"
-                  : "Google Gemini (Direct)"}
+                    ? "OpenAI (Direct)"
+                    : "Google Gemini (Direct)"}
               </strong>
             </div>
 

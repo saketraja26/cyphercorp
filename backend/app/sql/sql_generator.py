@@ -13,6 +13,8 @@ except (ImportError, AttributeError):
 
 from app.config import settings
 from app.sql.sql_validator import clean_sql, validate_sql
+from app.semantics.service import resolve_metrics_for_query
+
 
 CANDIDATE_MODELS = [
     settings.gemini_model,
@@ -259,20 +261,21 @@ def _rule_based_sql_fallback(question: str, schema: dict[str, Any]) -> str:
     return f"SELECT * FROM dataset LIMIT {default_limit}"
 
 
-def generate_sql_from_nl(question: str, schema: dict[str, Any]) -> str:
-    """
-    Translate natural language question into safe, accurate ANSI-compatible SQL for SQLite table `dataset`.
-    """
+def generate_sql_query(question: str, schema: dict[str, Any]) -> str:
+    """Generate SQL query using LLM or rule-based fallback, with semantic metric glossary injection."""
+    metric_context = resolve_metrics_for_query(question)
+
     columns_desc = "\n".join(
         [
-            f'  - "{c["name"]}" ({c["data_type"]}): sample values {c.get("sample_values", [])[:3]}'
-            for c in schema.get("columns", [])
+            f"  - {col['name']} ({col['data_type']}): sample values {col.get('sample_values', [])}"
+            for col in schema.get("columns", [])
         ]
     )
 
+
     prompt = f"""
 You are an expert principal SQL engineer and data scientist. Generate a single SQLite-compatible SELECT query for table `dataset`.
-
+{metric_context}
 TABLE SCHEMA:
 Table: dataset
 Columns:
@@ -283,6 +286,7 @@ SAMPLE ROWS:
 
 USER QUESTION:
 "{question}"
+
 
 CRITICAL SQL GENERATION RULES:
 1. IDENTIFIERS vs MEASURES (CRITICAL):
@@ -316,11 +320,30 @@ CRITICAL SQL GENERATION RULES:
         cleaned = re.sub(r"^SQL\s*:\s*", "", cleaned, flags=re.IGNORECASE)
         try:
             return validate_sql(cleaned)
-        except Exception:
-            pass
+        except Exception as exc:
+            # 1-Attempt LLM Self-Correction Loop
+            retry_prompt = f"""{prompt}
+
+YOUR PREVIOUS GENERATED SQL PRODUCED AN ERROR:
+{cleaned}
+
+ERROR MESSAGE:
+{str(exc)}
+
+Please fix the column names/syntax issues and return ONLY the corrected read-only SQL query without markdown or explanations.
+"""
+            retry_output = _call_gemini(retry_prompt)
+            if retry_output:
+                retry_cleaned = clean_sql(retry_output)
+                retry_cleaned = re.sub(r"^SQL\s*:\s*", "", retry_cleaned, flags=re.IGNORECASE)
+                try:
+                    return validate_sql(retry_cleaned)
+                except Exception:
+                    pass
 
     # Use deterministic semantic fallback
     return _rule_based_sql_fallback(question, schema)
+
 
 
 def explain_query_result(question: str, sql: str, result: dict[str, Any]) -> str:
@@ -367,3 +390,8 @@ RULES:
         f"Query executed in {result.get('execution_time_ms', 0)}ms{cov_str} and returned {row_count} row(s). "
         f"Top result: ({items_summary})."
     )
+
+
+# Alias for backward compatibility
+generate_sql_from_nl = generate_sql_query
+

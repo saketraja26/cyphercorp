@@ -10,6 +10,9 @@ import {
 
 import { getCachedDatasets, getDatasets, uploadDataset } from "../services/api";
 import SEOHead from "../components/SEOHead";
+import SamplePicker from "../components/SamplePicker";
+import NextStepCard from "../components/NextStepCard";
+import InsightsFeed from "../components/InsightsFeed";
 
 function Dashboard() {
   const navigate = useNavigate();
@@ -132,6 +135,10 @@ function Dashboard() {
         </section>
       )}
 
+      <NextStepCard refreshKey={datasets.length} />
+
+      <InsightsFeed refreshKey={datasets.length} />
+
       {/* =========================
           METRICS
       ========================== */}
@@ -230,6 +237,8 @@ function Dashboard() {
           </div>
         )}
 
+        {!loading && datasets.length === 0 && <SamplePicker compact />}
+
         {/* DATASETS LIST */}
         {!loading &&
           datasets.length > 0 &&
@@ -262,42 +271,6 @@ function Dashboard() {
           ))}
       </section>
 
-      {/* =========================
-          LATEST AI ANALYSIS
-      ========================== */}
-      <section className="insight-preview">
-        <div className="insight-mark">
-          <Database size={20} />
-        </div>
-
-        <div>
-          <p className="eyebrow">LATEST ANALYSIS</p>
-          <h2>
-            {latestDataset
-              ? `Dataset '${latestDataset.name}' is ready for exploration.`
-              : "Upload a dataset to begin automated intelligence."}
-          </h2>
-          <p>
-            {latestDataset
-              ? `CypherCorp has identified data-quality signals, distributions, correlations and automated insights for '${latestDataset.name}'.`
-              : "Upload a CSV file to inspect statistical distributions, run natural language SQL queries, and train AutoML models."}
-          </p>
-        </div>
-
-        <button
-          className="secondary-button"
-          onClick={() => {
-            if (latestDataset) {
-              navigate(`/analysis/${latestDataset.id}`);
-            } else {
-              handleUploadClick();
-            }
-          }}
-        >
-          {latestDataset ? "View analysis" : "Upload CSV"}
-          <ArrowUpRight size={15} />
-        </button>
-      </section>
     </main>
   );
 }

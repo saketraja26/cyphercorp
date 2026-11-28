@@ -24,13 +24,51 @@ import {
   X,
 } from "lucide-react";
 import SEOHead from "../components/SEOHead";
+import HeroCellGrid from "../components/HeroCellGrid";
+import ScrollStages from "../components/ScrollStages";
+import AudienceTabs from "../components/AudienceTabs";
+import TrustSection from "../components/TrustSection";
+import { startGuestSession, loadSample } from "../services/api";
 
 export default function Landing() {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState("eda");
   const [openFaq, setOpenFaq] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isLoggedIn] = useState(() => !!localStorage.getItem("access_token"));
+  const [guestBusy, setGuestBusy] = useState(false);
+  const [guestError, setGuestError] = useState("");
+
+  // arg: true (default) opens the churn sample in the analysis; false lands on uploads;
+  // an audience example ({ sample, question }) opens that sample in the SQL analyst with the
+  // question already filled in.
+  const tryAsGuest = async (arg = true) => {
+    setGuestError("");
+    setGuestBusy(true);
+    try {
+      await startGuestSession();
+    } catch (err) {
+      setGuestError(
+        err.response?.data?.detail || "Could not start a guest session. Please try again."
+      );
+      setGuestBusy(false);
+      return;
+    }
+    if (arg) {
+      try {
+        const example = typeof arg === "object" ? arg : null;
+        const { dataset_id: datasetId } = await loadSample(example ? example.sample : "churn");
+        navigate(
+          example
+            ? `/sql/${datasetId}?q=${encodeURIComponent(example.question)}`
+            : `/analysis/${datasetId}`
+        );
+        return;
+      } catch {
+        // Fall through: the guest session works, they can pick a sample or upload.
+      }
+    }
+    navigate("/datasets");
+  };
 
   const toggleFaq = (index) => {
     setOpenFaq(openFaq === index ? null : index);
@@ -66,8 +104,8 @@ export default function Landing() {
   return (
     <div className="landing-page">
       <SEOHead
-        title="Next-Gen AI Data Intelligence & AutoML Studio"
-        description="Instant automated EDA, natural language SQL querying, and multi-model machine learning benchmarks in a secure, tenant-isolated workspace."
+        title="Your spreadsheet has a story. Find it in 30 seconds."
+        description="Drop in a spreadsheet and get the story in 30 seconds: what is wrong, what is surprising, and what to do. No sign-up needed. Ask questions in plain English and predict what comes next."
         keywords="AI data analysis, automated EDA, natural language SQL, AutoML studio, exploratory data analysis, machine learning benchmarking, data health score, correlation matrix, scikit-learn models, SQL query generator, CSV statistical profiler"
         canonicalUrl="https://www.cyphercorp.in/"
       />
@@ -207,19 +245,21 @@ export default function Landing() {
       {/* 2. HERO SECTION */}
       <main>
         <section className="landing-hero" aria-labelledby="hero-heading">
+          <HeroCellGrid />
           <div className="landing-hero-container">
             <div className="landing-pill">
               <Sparkles size={14} />
-              <span>Automated EDA · Natural Language SQL · AutoML Benchmarking</span>
+              <span>Understand · Ask · Predict</span>
             </div>
 
             <h1 id="hero-heading" className="landing-hero-title">
-              Next-Gen AI Data Intelligence &amp; AutoML Studio
+              Your spreadsheet has a story. Find it in 30&nbsp;seconds.
             </h1>
 
             <p className="landing-hero-sub">
-              Empower your data team with instant statistical profiling, natural language SQL querying, 
-              and multi-model machine learning benchmarks—all in an enterprise-grade, tenant-isolated environment.
+              Drop in a spreadsheet. Get the story: what is wrong, what is surprising, and what to do
+              about it. Then ask questions in plain English and predict what comes next, with no
+              sign-up and no code.
             </p>
 
             <div className="landing-hero-ctas">
@@ -230,37 +270,55 @@ export default function Landing() {
                   <ArrowRight size={16} />
                 </Link>
               ) : (
-                <Link to="/register" className="landing-cta-btn-primary">
-                  <span>Start Free Analysis</span>
+                <button
+                  type="button"
+                  className="landing-cta-btn-primary"
+                  onClick={() => tryAsGuest(true)}
+                  disabled={guestBusy}
+                >
+                  <span>{guestBusy ? "Opening your workspace…" : "Try with sample data"}</span>
                   <ArrowRight size={16} />
-                </Link>
+                </button>
               )}
               <a href="#showcase" className="landing-cta-btn-secondary">
                 <Activity size={16} />
-                <span>Explore Interactive Demo</span>
+                <span>See how it works</span>
               </a>
             </div>
+            {!isLoggedIn && (
+              <p className="landing-guest-alt">
+                No sign-up needed.{" "}
+                <button type="button" onClick={() => tryAsGuest(false)} disabled={guestBusy}>
+                  Or upload your own file
+                </button>
+              </p>
+            )}
+            {guestError && (
+              <p role="alert" className="landing-guest-error">
+                {guestError}
+              </p>
+            )}
 
             {/* Quick Metrics Bar */}
             <div className="landing-hero-stats">
               <div className="landing-stat-item">
-                <div className="landing-stat-val">100%</div>
-                <div className="landing-stat-lbl">Tenant Isolated</div>
+                <div className="landing-stat-val">No sign-up</div>
+                <div className="landing-stat-lbl">Start in one click</div>
               </div>
               <div className="landing-stat-divider" />
               <div className="landing-stat-item">
-                <div className="landing-stat-val">Instant</div>
-                <div className="landing-stat-lbl">EDA Profiling</div>
+                <div className="landing-stat-val">~30 sec</div>
+                <div className="landing-stat-lbl">To your first insight</div>
               </div>
               <div className="landing-stat-divider" />
               <div className="landing-stat-item">
-                <div className="landing-stat-val">4+</div>
-                <div className="landing-stat-lbl">AutoML Benchmark Models</div>
+                <div className="landing-stat-val">Plain English</div>
+                <div className="landing-stat-lbl">Ask, no SQL needed</div>
               </div>
               <div className="landing-stat-divider" />
               <div className="landing-stat-item">
-                <div className="landing-stat-val">Zero</div>
-                <div className="landing-stat-lbl">SQL Hallucination</div>
+                <div className="landing-stat-val">24 hours</div>
+                <div className="landing-stat-lbl">Then guest data is deleted</div>
               </div>
             </div>
           </div>
@@ -287,7 +345,7 @@ export default function Landing() {
                 </div>
                 <h3 className="landing-pillar-title">Automated EDA Engine</h3>
                 <p className="landing-pillar-desc">
-                  Instant statistical summaries, missingness detection, Pearson correlation heatmaps, 
+                  Instant statistical summaries, missingness detection, Pearson correlation heatmaps,
                   IQR outlier identification, and composite data health scoring with zero setup.
                 </p>
                 <ul className="landing-pillar-list">
@@ -304,7 +362,7 @@ export default function Landing() {
                 </div>
                 <h3 className="landing-pillar-title">Natural Language SQL Analyst</h3>
                 <p className="landing-pillar-desc">
-                  Ask questions in plain conversational English. Get optimized, deterministic SQL queries with 
+                  Ask questions in plain conversational English. Get optimized, deterministic SQL queries with
                   step-by-step logic explainers and live result grids.
                 </p>
                 <ul className="landing-pillar-list">
@@ -321,7 +379,7 @@ export default function Landing() {
                 </div>
                 <h3 className="landing-pillar-title">Multi-Model AutoML Studio</h3>
                 <p className="landing-pillar-desc">
-                  Automated feature encoding, training, and benchmarking across Random Forest, Gradient Boosting, 
+                  Automated feature encoding, training, and benchmarking across Random Forest, Gradient Boosting,
                   Ridge, and Decision Trees with a real-time live inference sandbox.
                 </p>
                 <ul className="landing-pillar-list">
@@ -338,7 +396,7 @@ export default function Landing() {
                 </div>
                 <h3 className="landing-pillar-title">Enterprise Security &amp; Tenant Isolation</h3>
                 <p className="landing-pillar-desc">
-                  Strict JWT authentication, per-user isolated dataset directory storage, 
+                  Strict JWT authentication, per-user isolated dataset directory storage,
                   sandboxed execution pipelines, and zero cross-tenant data contamination.
                 </p>
                 <ul className="landing-pillar-list">
@@ -351,273 +409,19 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* 4. INTERACTIVE CAPABILITY SHOWCASE SECTION */}
-        <section id="showcase" className="landing-showcase-section" aria-labelledby="showcase-heading">
-          <div className="landing-section-container">
-            <div className="landing-section-header">
-              <span className="landing-tag">LIVE PLATFORM PREVIEW</span>
-              <h2 id="showcase-heading" className="landing-section-title">
-                Experience the CypherCorp Workflow
-              </h2>
-              <p className="landing-section-sub">
-                Switch between capabilities to see how CypherCorp accelerates your data science and analytics lifecycle.
-              </p>
-            </div>
+        {/* 4. SCROLL STAGES: understand, ask, predict (real results from the churn sample) */}
+        <ScrollStages isLoggedIn={isLoggedIn} onTry={() => tryAsGuest(true)} busy={guestBusy} />
 
-            {/* Showcase Tabs */}
-            <div className="landing-tabs-nav" role="tablist">
-              <button
-                role="tab"
-                aria-selected={activeTab === "eda"}
-                className={`landing-tab-btn ${activeTab === "eda" ? "active" : ""}`}
-                onClick={() => setActiveTab("eda")}
-              >
-                <BarChart3 size={16} />
-                <span>Automated EDA &amp; Health</span>
-              </button>
-              <button
-                role="tab"
-                aria-selected={activeTab === "sql"}
-                className={`landing-tab-btn ${activeTab === "sql" ? "active" : ""}`}
-                onClick={() => setActiveTab("sql")}
-              >
-                <Terminal size={16} />
-                <span>Natural Language SQL</span>
-              </button>
-              <button
-                role="tab"
-                aria-selected={activeTab === "ml"}
-                className={`landing-tab-btn ${activeTab === "ml" ? "active" : ""}`}
-                onClick={() => setActiveTab("ml")}
-              >
-                <Brain size={16} />
-                <span>AutoML Benchmarks</span>
-              </button>
-            </div>
+        {/* 5. WHO IT IS FOR: Founder / Analyst / Student, with real example answers */}
+        <AudienceTabs
+          isLoggedIn={isLoggedIn}
+          onTry={(example) => tryAsGuest(example)}
+          busy={guestBusy}
+          error={guestError}
+        />
 
-            {/* Tab Content 1: EDA */}
-            {activeTab === "eda" && (
-              <div className="landing-tab-panel" role="tabpanel">
-                <div className="landing-preview-grid">
-                  <div className="landing-preview-card">
-                    <div className="landing-preview-card-header">
-                      <div className="landing-preview-dot-group">
-                        <span className="dot dot-red" />
-                        <span className="dot dot-yellow" />
-                        <span className="dot dot-green" />
-                      </div>
-                      <span className="landing-preview-title">Dataset Health &amp; Profiling Report</span>
-                    </div>
-                    <div className="landing-preview-body">
-                      <div className="landing-health-score-banner">
-                        <div className="health-score-badge">94 / 100</div>
-                        <div className="health-score-text">
-                          <strong>Dataset Health: Excellent</strong>
-                          <p className="text-muted text-sm">2,450 rows · 12 features · 0 missing target values</p>
-                        </div>
-                      </div>
-
-                      <div className="landing-preview-table-container">
-                        <div className="landing-preview-mini-table">
-                          <div className="mini-table-row header eda-header">
-                            <span>Feature</span>
-                            <span>Type</span>
-                            <span>Missing</span>
-                            <span>IQR Anomalies</span>
-                            <span>Mean / Mode</span>
-                          </div>
-                          <div className="mini-table-row">
-                            <span className="mono feature-name">annual_revenue</span>
-                            <span className="badge-type">float64</span>
-                            <span className="text-success">0.0%</span>
-                            <span className="text-warning">14 outliers</span>
-                            <span className="mono">$142,500</span>
-                          </div>
-                          <div className="mini-table-row">
-                            <span className="mono feature-name">churn_risk</span>
-                            <span className="badge-type">object</span>
-                            <span className="text-success">0.0%</span>
-                            <span className="text-muted">None</span>
-                            <span className="mono">Low (68%)</span>
-                          </div>
-                          <div className="mini-table-row">
-                            <span className="mono feature-name">customer_age</span>
-                            <span className="badge-type">int64</span>
-                            <span className="text-success">0.4%</span>
-                            <span className="text-muted">2 outliers</span>
-                            <span className="mono">36.4 yrs</span>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="landing-table-scroll-hint mobile-only">
-                        <span>⇄ Swipe table to inspect all columns</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="landing-preview-info">
-                    <span className="landing-subtag">FEATURE 01</span>
-                    <h3>Instant Statistical Intelligence</h3>
-                    <p>
-                      Stop writing repetitive pandas code. Upload any CSV dataset and immediately get 
-                      correlation matrices, skewness alerts, missingness distributions, and automated IQR anomaly detection.
-                    </p>
-                    <div className="landing-highlight-pills">
-                      <span className="highlight-pill">⚡ Instant CSV Parsing</span>
-                      <span className="highlight-pill">🔍 Correlation Heatmaps</span>
-                      <span className="highlight-pill">🛡️ IQR Anomaly Detection</span>
-                    </div>
-                    <Link to={isLoggedIn ? "/analysis" : "/register"} className="landing-inline-cta">
-                      <span>{isLoggedIn ? "Open in Analysis Studio" : "Analyze your dataset now"}</span>
-                      <ArrowRight size={14} />
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Tab Content 2: SQL */}
-            {activeTab === "sql" && (
-              <div className="landing-tab-panel" role="tabpanel">
-                <div className="landing-preview-grid">
-                  <div className="landing-preview-card">
-                    <div className="landing-preview-card-header">
-                      <div className="landing-preview-dot-group">
-                        <span className="dot dot-red" />
-                        <span className="dot dot-yellow" />
-                        <span className="dot dot-green" />
-                      </div>
-                      <span className="landing-preview-title">English-to-SQL Translation Console</span>
-                    </div>
-                    <div className="landing-preview-body">
-                      <div className="landing-nl-prompt">
-                        <span className="prompt-label">USER QUERY:</span>
-                        <p className="prompt-text">"Show top 5 enterprise accounts with revenue &gt; $100k sorted by lifetime value"</p>
-                      </div>
-
-                      <div className="landing-sql-code-block">
-                        <div className="sql-code-header">
-                          <Code2 size={14} />
-                          <span>GENERATED SQL (Deterministic &amp; Read-Only)</span>
-                        </div>
-                        <pre className="mono">
-{`SELECT company_name, annual_revenue, lifetime_value, industry
-FROM dataset_table
-WHERE annual_revenue > 100000 AND tier = 'Enterprise'
-ORDER BY lifetime_value DESC
-LIMIT 5;`}
-                        </pre>
-                      </div>
-
-                      <div className="landing-sql-explainer">
-                        <Zap size={14} color="#d8ff3e" className="flex-shrink-0" />
-                        <span><strong>Logic Explainer:</strong> Filters enterprise tier with revenue threshold and orders by LTV descending with 5 record limit.</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="landing-preview-info">
-                    <span className="landing-subtag">FEATURE 02</span>
-                    <h3>Ask in English, Query with Confidence</h3>
-                    <p>
-                      Bridge the gap between business questions and SQL databases. The AI SQL Analyst 
-                      generates executable SQL queries paired with step-by-step logic explainers so you always understand why a query was constructed.
-                    </p>
-                    <div className="landing-highlight-pills">
-                      <span className="highlight-pill">💬 Plain English Interface</span>
-                      <span className="highlight-pill">🔒 Safe Read-Only Sandbox</span>
-                      <span className="highlight-pill">⚡ Live Table Visualizer</span>
-                    </div>
-                    <Link to={isLoggedIn ? "/sql" : "/register"} className="landing-inline-cta">
-                      <span>{isLoggedIn ? "Open SQL Console" : "Try SQL Analyst free"}</span>
-                      <ArrowRight size={14} />
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Tab Content 3: ML Studio */}
-            {activeTab === "ml" && (
-              <div className="landing-tab-panel" role="tabpanel">
-                <div className="landing-preview-grid">
-                  <div className="landing-preview-card">
-                    <div className="landing-preview-card-header">
-                      <div className="landing-preview-dot-group">
-                        <span className="dot dot-red" />
-                        <span className="dot dot-yellow" />
-                        <span className="dot dot-green" />
-                      </div>
-                      <span className="landing-preview-title">AutoML Benchmark Leaderboard</span>
-                    </div>
-                    <div className="landing-preview-body">
-                      <div className="landing-preview-table-container">
-                        <div className="landing-preview-mini-table">
-                          <div className="mini-table-row header ml-header">
-                            <span>Rank / Model</span>
-                            <span>R² Score</span>
-                            <span>MSE</span>
-                            <span>Training Time</span>
-                            <span>Action</span>
-                          </div>
-                          <div className="mini-table-row winner">
-                            <span className="model-name">🏆 Random Forest</span>
-                            <span className="score-val text-success">0.942</span>
-                            <span className="mono">0.038</span>
-                            <span className="mono">1.24s</span>
-                            <span className="badge-best">Champion</span>
-                          </div>
-                          <div className="mini-table-row">
-                            <span className="model-name">⚡ Gradient Boosting</span>
-                            <span className="score-val text-success">0.928</span>
-                            <span className="mono">0.045</span>
-                            <span className="mono">1.82s</span>
-                            <span className="badge-runner">Rank 2</span>
-                          </div>
-                          <div className="mini-table-row">
-                            <span className="model-name">🌲 Decision Tree</span>
-                            <span className="score-val">0.865</span>
-                            <span className="mono">0.079</span>
-                            <span className="mono">0.42s</span>
-                            <span className="badge-runner">Rank 3</span>
-                          </div>
-                          <div className="mini-table-row">
-                            <span className="model-name">📈 Ridge Regression</span>
-                            <span className="score-val">0.812</span>
-                            <span className="mono">0.114</span>
-                            <span className="mono">0.18s</span>
-                            <span className="badge-runner">Rank 4</span>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="landing-table-scroll-hint mobile-only">
-                        <span>⇄ Swipe table to inspect all columns</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="landing-preview-info">
-                    <span className="landing-subtag">FEATURE 03</span>
-                    <h3>Automated Multi-Model Benchmarking</h3>
-                    <p>
-                      Select your target variable and let CypherCorp automatically preprocess features, 
-                      train multiple scikit-learn models, rank them on a standardized leaderboard, and deploy a live prediction sandbox.
-                    </p>
-                    <div className="landing-highlight-pills">
-                      <span className="highlight-pill">🤖 4+ Candidate Models</span>
-                      <span className="highlight-pill">📊 R² &amp; MSE Leaderboard</span>
-                      <span className="highlight-pill">🎯 Interactive Prediction Sandbox</span>
-                    </div>
-                    <Link to={isLoggedIn ? "/ml" : "/register"} className="landing-inline-cta">
-                      <span>{isLoggedIn ? "Open AutoML Studio" : "Benchmark your models"}</span>
-                      <ArrowRight size={14} />
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
+        {/* 6. TRUST: how data is isolated, what the AI sees, when guest data is deleted */}
+        <TrustSection />
 
         {/* 5. FREQUENTLY ASKED QUESTIONS (SCHEMA.ORG ALIGNED) */}
         <section id="faq" className="landing-faq-section" aria-labelledby="faq-heading">
@@ -701,7 +505,7 @@ LIMIT 5;`}
               />
             </div>
             <p className="landing-footer-desc">
-              Enterprise-grade AI Data Intelligence &amp; AutoML Studio platform with Automated EDA, 
+              Enterprise-grade AI Data Intelligence &amp; AutoML Studio platform with Automated EDA,
               Natural Language SQL, and multi-model benchmarking.
             </p>
             <div className="landing-footer-badges">

@@ -31,7 +31,7 @@ function SqlAnalyst() {
 
   const [schemaInfo, setSchemaInfo] = useState(null);
   const [mode, setMode] = useState("nl"); // "nl" or "raw_sql"
-  const [queryInput, setQueryInput] = useState("");
+  const [queryInput, setQueryInput] = useState(() => searchParams.get("q") || "");
   const [sqlInput, setSqlInput] = useState("");
 
   const [executing, setExecuting] = useState(false);

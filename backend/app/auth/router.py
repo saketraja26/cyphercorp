@@ -1,42 +1,39 @@
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from jose import jwt
-from app.config import settings
-from app.auth.dependencies import get_current_user
-from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-
+from app.auth.dependencies import get_current_user
 from app.auth.schemas import (
+    ChangePasswordRequest,
+    GoogleLoginRequest,
+    GuestUpgradeRequest,
     LoginRequest,
     RegisterRequest,
     TokenResponse,
-    UserResponse,
     UpdateProfileRequest,
-    ChangePasswordRequest,
-    GoogleLoginRequest,
+    UserResponse,
 )
 from app.auth.security import (
     create_access_token,
     hash_password_async,
-    verify_password_async,
     verify_google_token,
-    settings as auth_settings,
+    verify_password_async,
 )
-from app.database.database import AsyncSessionLocal
+from app.config import settings
+from app.database.database import get_db
 from app.models.user import User
 
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/auth",
     tags=["Authentication"],
 )
-
-
-async def get_db():
-    async with AsyncSessionLocal() as session:
-        yield session
 
 
 # -------------------------
@@ -74,13 +71,13 @@ async def register(
         name=data.name.strip(),
         email=email_clean,
         password_hash=password_hash,
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
 
     db.add(user)
     await db.commit()
     await db.refresh(user)
 
-    # Immediately issue token for instant zero-lag login
     access_token = create_access_token(user.id)
 
     return {
@@ -117,8 +114,9 @@ async def login(
             or identifier == f"{expected_username}@admin.com"
             or identifier == "admin"
         )
-        if is_admin_id and data.password == expected_password:
-            # Issue 24-hour admin JWT token with role="admin"
+        # Use timing-safe comparison to prevent timing attacks
+        password_matches = secrets.compare_digest(data.password, expected_password)
+        if is_admin_id and password_matches:
             expire = datetime.now(timezone.utc) + timedelta(hours=24)
             payload = {
                 "sub": "admin",
@@ -127,8 +125,8 @@ async def login(
             }
             admin_token = jwt.encode(
                 payload,
-                auth_settings.jwt_secret_key,
-                algorithm=auth_settings.jwt_algorithm,
+                settings.jwt_secret_key,
+                algorithm=settings.jwt_algorithm,
             )
             return {
                 "access_token": admin_token,
@@ -147,7 +145,7 @@ async def login(
 
     user = result.scalar_one_or_none()
 
-    if not user:
+    if not user or user.is_guest:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
@@ -168,6 +166,127 @@ async def login(
 
     return {
         "access_token": access_token,
+        "token_type": "bearer",
+        "is_admin": False,
+        "admin_token": None,
+        "user": user,
+    }
+
+
+# -------------------------
+# GUEST MODE (no sign-in)
+# -------------------------
+
+@router.get("/guest/policy")
+async def guest_policy():
+    """Public: the guest-mode limits, so the website can state them accurately."""
+    return {
+        "enabled": settings.guest_mode_enabled,
+        "session_hours": settings.guest_session_hours,
+        "max_file_mb": settings.guest_max_file_bytes // (1024 * 1024),
+        "max_rows": settings.guest_max_rows,
+        "max_datasets": settings.guest_max_datasets,
+    }
+
+
+@router.post(
+    "/guest",
+    response_model=TokenResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def start_guest_session(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Open an anonymous, time-limited workspace. Data is private and auto-deleted."""
+    from app.auth.guest import check_guest_rate_limit, create_guest_user
+
+    if not settings.guest_mode_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Guest mode is disabled.",
+        )
+
+    fwd = request.headers.get("x-forwarded-for", "")
+    ip = fwd.split(",")[0].strip() or (request.client.host if request.client else "unknown")
+    check_guest_rate_limit(ip)
+
+    user = await create_guest_user(db)
+    return {
+        "access_token": create_access_token(user.id),
+        "token_type": "bearer",
+        "is_admin": False,
+        "admin_token": None,
+        "user": user,
+    }
+
+
+@router.post(
+    "/guest/upgrade",
+    response_model=TokenResponse,
+)
+async def upgrade_guest(
+    data: GuestUpgradeRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Convert the current guest session into a saved account; all data is kept."""
+    if not current_user.is_guest:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This session is already a saved account.",
+        )
+
+    if data.google_credential:
+        try:
+            payload = await verify_google_token(data.google_credential)
+        except Exception as err:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Google authentication failed: {str(err)}",
+            )
+        email = payload["email"].lower().strip()
+        name = (payload.get("name") or email.split("@")[0]).strip()
+        password_hash = await hash_password_async(secrets.token_urlsafe(32))
+    elif data.email and data.password:
+        if len(data.password) < 6 or len(data.password) > 128:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Password must be between 6 and 128 characters.",
+            )
+        email = data.email.lower().strip()
+        name = (data.name or email.split("@")[0]).strip()
+        if len(name) < 2:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Name must be at least 2 characters long.",
+            )
+        password_hash = await hash_password_async(data.password)
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide email and password, or a Google credential.",
+        )
+
+    existing = await db.execute(select(User).where(User.email == email))
+    if existing.scalar_one_or_none():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists. Sign in instead.",
+        )
+
+    result = await db.execute(select(User).where(User.id == current_user.id))
+    user = result.scalar_one()
+    user.email = email
+    user.name = name[:100]
+    user.password_hash = password_hash
+    user.is_guest = False
+    user.guest_expires_at = None
+    await db.commit()
+    await db.refresh(user)
+
+    return {
+        "access_token": create_access_token(user.id),
         "token_type": "bearer",
         "is_admin": False,
         "admin_token": None,
@@ -217,6 +336,7 @@ async def google_auth(
             name=name_clean,
             email=email_clean,
             password_hash=pwd_hash,
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         db.add(user)
         await db.commit()
@@ -227,6 +347,8 @@ async def google_auth(
     return {
         "access_token": access_token,
         "token_type": "bearer",
+        "is_admin": False,
+        "admin_token": None,
         "user": user,
     }
 

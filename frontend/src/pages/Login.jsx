@@ -15,7 +15,7 @@ import {
   AlertCircle,
   ArrowLeft,
 } from "lucide-react";
-import { loginUser, registerUser, loginWithGoogle } from "../services/api";
+import { loginUser, registerUser, loginWithGoogle, isGuestSession } from "../services/api";
 import SEOHead from "../components/SEOHead";
 
 const GoogleIcon = () => (
@@ -69,7 +69,7 @@ function Login() {
       return;
     }
     const token = localStorage.getItem("access_token");
-    if (token) {
+    if (token && !isGuestSession()) {
       navigate("/dashboard", { replace: true });
     }
   }, [navigate]);

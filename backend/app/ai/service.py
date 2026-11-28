@@ -204,6 +204,14 @@ def _get_admin_provider_preference() -> tuple[str, str]:
     return ("auto", "")
 
 
+import asyncio
+
+
+async def ask_ai_async(prompt: str, context: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Non-blocking asynchronous LLM analysis call executed in a background thread."""
+    return await asyncio.to_thread(ask_ai, prompt, context)
+
+
 def ask_ai(prompt: str, context: dict[str, Any] | None = None) -> dict[str, Any]:
     """
     Execute LLM analysis respecting admin-selected provider preference.
@@ -211,6 +219,7 @@ def ask_ai(prompt: str, context: dict[str, Any] | None = None) -> dict[str, Any]
     """
     last_error = ""
     admin_provider, admin_model = _get_admin_provider_preference()
+
 
     def _try_openai(model_override: str = "") -> dict[str, Any] | None:
         if not settings.openai_api_key or settings.openai_api_key.startswith("your_"):

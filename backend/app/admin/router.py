@@ -1,3 +1,5 @@
+import logging
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -14,11 +16,11 @@ from app.admin.schemas import (
     AdminSettingsUpdateRequest,
     ProviderStatus,
 )
-from app.auth.security import settings as auth_settings
 from app.config import settings
-from app.database.database import AsyncSessionLocal
+from app.database.database import get_db
 from app.models.admin_settings import AdminSettings
 
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/admin",
@@ -28,27 +30,25 @@ router = APIRouter(
 VALID_PROVIDERS = {"auto", "openai", "gemini"}
 
 
-async def get_db():
-    async with AsyncSessionLocal() as session:
-        yield session
-
-
 # ------------------------------------------------------------------
 # Admin Login — credentials from environment variables
 # ------------------------------------------------------------------
 
 @router.post("/login", response_model=AdminLoginResponse)
-async def admin_login(data: AdminLoginRequest):
-    expected_username = settings.admin_username
-    expected_password = settings.admin_password
+async def admin_login(
+    data: AdminLoginRequest,
+):
+    expected_username = (settings.admin_username or "").strip()
+    expected_password = settings.admin_password or ""
 
     if not expected_username or not expected_password:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Admin credentials are not configured on the server.",
         )
 
-    if data.username != expected_username or data.password != expected_password:
+    # Use timing-safe comparison to prevent timing attacks
+    if not secrets.compare_digest(data.username, expected_username) or not secrets.compare_digest(data.password, expected_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid admin credentials.",
@@ -63,8 +63,8 @@ async def admin_login(data: AdminLoginRequest):
     }
     admin_token = jwt.encode(
         payload,
-        auth_settings.jwt_secret_key,
-        algorithm=auth_settings.jwt_algorithm,
+        settings.jwt_secret_key,
+        algorithm=settings.jwt_algorithm,
     )
 
     return {"admin_token": admin_token}
@@ -82,17 +82,18 @@ async def get_admin_settings(
     result = await db.execute(select(AdminSettings).where(AdminSettings.id == 1))
     row = result.scalar_one_or_none()
 
-    if not row:
+    if row:
         return AdminSettingsResponse(
-            active_provider="auto",
-            active_model="",
-            updated_at=None,
+            active_provider=row.active_provider,
+            active_model=row.active_model or "",
+            updated_at=str(row.updated_at) if row.updated_at else None,
         )
 
+    # Return default settings if no row exists in DB
     return AdminSettingsResponse(
-        active_provider=row.active_provider,
-        active_model=row.active_model,
-        updated_at=row.updated_at.isoformat() if row.updated_at else None,
+        active_provider="auto",
+        active_model="",
+        updated_at=None,
     )
 
 
@@ -109,7 +110,7 @@ async def update_admin_settings(
     if data.active_provider not in VALID_PROVIDERS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid provider. Must be one of: {', '.join(VALID_PROVIDERS)}",
+            detail=f"Invalid provider '{data.active_provider}'. Must be one of: {', '.join(sorted(VALID_PROVIDERS))}",
         )
 
     result = await db.execute(select(AdminSettings).where(AdminSettings.id == 1))
@@ -118,13 +119,13 @@ async def update_admin_settings(
     if row:
         row.active_provider = data.active_provider
         row.active_model = data.active_model
-        row.updated_at = datetime.utcnow()
+        row.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     else:
         row = AdminSettings(
             id=1,
             active_provider=data.active_provider,
             active_model=data.active_model,
-            updated_at=datetime.utcnow(),
+            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         db.add(row)
 
@@ -133,49 +134,77 @@ async def update_admin_settings(
 
     return AdminSettingsResponse(
         active_provider=row.active_provider,
-        active_model=row.active_model,
-        updated_at=row.updated_at.isoformat() if row.updated_at else None,
+        active_model=row.active_model or "",
+        updated_at=str(row.updated_at) if row.updated_at else None,
     )
 
 
 # ------------------------------------------------------------------
-# List Available Providers
+# Get Provider Statuses & Available Models
 # ------------------------------------------------------------------
 
 @router.get("/providers", response_model=AdminProvidersResponse)
-async def get_providers(
+async def get_providers_status(
     _admin=Depends(get_admin_user),
     db: AsyncSession = Depends(get_db),
 ):
+    # Check OpenAI key
     openai_configured = bool(
-        settings.openai_api_key and not settings.openai_api_key.startswith("your_")
+        settings.openai_api_key
+        and not settings.openai_api_key.startswith("your_")
     )
+    openai_models = [
+        "gpt-4.1-mini",
+        "gpt-4.1",
+        "gpt-4o",
+        "gpt-4o-mini",
+    ]
+
+    # Check Gemini key
     gemini_configured = bool(
-        settings.gemini_api_key and not settings.gemini_api_key.startswith("your_")
+        settings.gemini_api_key
+        and not settings.gemini_api_key.startswith("your_")
     )
+    gemini_models = [
+        "gemini-3.5-flash-lite",
+        "gemini-3.6-flash",
+        "gemini-flash-lite-latest",
+        "gemini-3.5-flash",
+    ]
+
+    # Read active setting from DB
+    result = await db.execute(select(AdminSettings).where(AdminSettings.id == 1))
+    row = result.scalar_one_or_none()
+
+    current_provider = row.active_provider if row else "auto"
+    current_model = (row.active_model or "") if row else ""
 
     providers = [
         ProviderStatus(
-            name="openai",
-            configured=openai_configured,
+            provider="auto",
+            display_name="Auto (Recommended)",
+            is_configured=True,
+            models=["auto"],
+            default_model="auto",
+        ),
+        ProviderStatus(
+            provider="openai",
+            display_name="OpenAI (GPT Models)",
+            is_configured=openai_configured,
+            models=openai_models,
             default_model=settings.openai_model or "gpt-4.1-mini",
         ),
         ProviderStatus(
-            name="gemini",
-            configured=gemini_configured,
+            provider="gemini",
+            display_name="Google Gemini",
+            is_configured=gemini_configured,
+            models=gemini_models,
             default_model=settings.gemini_model or "gemini-3.5-flash-lite",
         ),
     ]
 
-    # Read current admin selection
-    result = await db.execute(select(AdminSettings).where(AdminSettings.id == 1))
-    row = result.scalar_one_or_none()
-
-    active_provider = row.active_provider if row else "auto"
-    active_model = row.active_model if row else ""
-
     return AdminProvidersResponse(
         providers=providers,
-        active_provider=active_provider,
-        active_model=active_model,
+        current_active_provider=current_provider,
+        current_active_model=current_model,
     )

@@ -40,7 +40,7 @@ export default function TargetSelectDropdown({
 
   // Find currently selected target object
   const currentTarget = useMemo(() => {
-    return targets.find((t) => t.name === selectedTarget) || null;
+    return (targets || []).find((t) => t && t.name === selectedTarget) || null;
   }, [targets, selectedTarget]);
 
   // Counts for filter tabs
@@ -50,7 +50,8 @@ export default function TargetSelectDropdown({
     let regression = 0;
     let warnings = 0;
 
-    targets.forEach((t) => {
+    (targets || []).forEach((t) => {
+      if (!t) return;
       if (t.status === "recommended" && !t.is_identifier) recommended++;
       if (t.suggested_task === "classification") classification++;
       if (t.suggested_task === "regression") regression++;
@@ -60,7 +61,7 @@ export default function TargetSelectDropdown({
     });
 
     return {
-      all: targets.length,
+      all: (targets || []).length,
       recommended,
       classification,
       regression,
@@ -72,7 +73,8 @@ export default function TargetSelectDropdown({
   const filteredTargets = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
-    return targets.filter((t) => {
+    return (targets || []).filter((t) => {
+      if (!t) return false;
       // Tab filter
       if (activeFilterTab === "recommended" && (t.status !== "recommended" || t.is_identifier)) {
         return false;
@@ -94,7 +96,7 @@ export default function TargetSelectDropdown({
 
       // Search query filter
       if (!query) return true;
-      const matchName = t.name.toLowerCase().includes(query);
+      const matchName = (t.name || "").toLowerCase().includes(query);
       const matchTask = (t.suggested_task || "").toLowerCase().includes(query);
       const matchType = (t.data_type || "").toLowerCase().includes(query);
       const matchVerdict = (t.quality_verdict || "").toLowerCase().includes(query);

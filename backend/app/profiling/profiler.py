@@ -2,6 +2,7 @@ import math
 from typing import Any
 import pandas as pd
 from pandas.api.types import is_bool_dtype, is_numeric_dtype
+from app.datasets.query_engine import profile_dataset_duckdb
 
 
 def _safe_float(val: Any) -> float | None:
@@ -16,9 +17,14 @@ def _safe_float(val: Any) -> float | None:
 
 def profile_csv(file_path: str) -> dict[str, Any]:
     """
-    Analyze a CSV dataset and return core profiling information.
-    Guarantees safety against empty, single-row, or all-null datasets.
+    Analyze a CSV or Parquet dataset and return core profiling information.
+    Uses DuckDB for memory-efficient querying with a Pandas fallback.
     """
+    try:
+        return profile_dataset_duckdb(file_path)
+    except Exception:
+        pass
+
     df = pd.read_csv(file_path)
 
     row_count = int(df.shape[0])

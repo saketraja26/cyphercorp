@@ -26,9 +26,28 @@ from sklearn.metrics import (
     r2_score,
     recall_score,
 )
-from sklearn.model_selection import KFold, StratifiedKFold, cross_val_score
+from sklearn.model_selection import KFold, StratifiedKFold, TimeSeriesSplit, cross_val_score
+import logging
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from sklearn.inspection import permutation_importance
+
+logger = logging.getLogger(__name__)
+
+try:
+    from imblearn.over_sampling import SMOTE
+except ImportError:
+    SMOTE = None
+
+try:
+    from xgboost import XGBClassifier, XGBRegressor
+except ImportError:
+    XGBClassifier, XGBRegressor = None, None
+
+try:
+    # pyrefly: ignore [missing-import]
+    from lightgbm import LGBMClassifier, LGBMRegressor
+except ImportError:
+    LGBMClassifier, LGBMRegressor = None, None
 
 from app.ml.preprocessor import preprocess_and_split
 
@@ -36,26 +55,70 @@ MODELS_DIR = Path("models_store")
 MODELS_DIR.mkdir(parents=True, exist_ok=True)
 
 
+
 def _get_candidate_models(problem_type: str) -> dict[str, Any]:
-    """Return dictionary of candidate models tailored to the problem type with high-precision hyperparameter tuning."""
+    """Return dictionary of candidate models including XGBoost and LightGBM."""
     if problem_type == "classification":
-        return {
-            "HistGradient Boosting": HistGradientBoostingClassifier(max_iter=80, max_depth=8, min_samples_leaf=5, l2_regularization=0.05, random_state=42),
-            "Random Forest Classifier": RandomForestClassifier(n_estimators=50, max_depth=12, min_samples_leaf=2, n_jobs=1, random_state=42),
-            "Extra Trees Classifier": ExtraTreesClassifier(n_estimators=50, max_depth=12, min_samples_leaf=2, n_jobs=1, random_state=42),
-            "Gradient Boosting": GradientBoostingClassifier(n_estimators=50, max_depth=4, learning_rate=0.1, subsample=0.85, random_state=42),
-            "Logistic Regression": LogisticRegression(max_iter=300, tol=1e-3, solver="lbfgs", random_state=42),
-            "Decision Tree": DecisionTreeClassifier(max_depth=8, min_samples_leaf=2, random_state=42),
-        }
+        models = {}
+        if XGBClassifier is not None:
+            models["XGBoost Classifier"] = XGBClassifier(
+                n_estimators=50, max_depth=6, learning_rate=0.1, random_state=42, eval_metric="logloss", verbosity=0
+            )
+        if LGBMClassifier is not None:
+            models["LightGBM Classifier"] = LGBMClassifier(
+                n_estimators=50, max_depth=6, learning_rate=0.1, random_state=42, verbose=-1
+            )
+        models.update({
+            "HistGradient Boosting": HistGradientBoostingClassifier(
+                max_iter=80, max_depth=8, min_samples_leaf=5, l2_regularization=0.05, random_state=42, class_weight="balanced"
+            ),
+            "Random Forest Classifier": RandomForestClassifier(
+                n_estimators=50, max_depth=12, min_samples_leaf=2, n_jobs=1, random_state=42, class_weight="balanced"
+            ),
+            "Extra Trees Classifier": ExtraTreesClassifier(
+                n_estimators=50, max_depth=12, min_samples_leaf=2, n_jobs=1, random_state=42, class_weight="balanced"
+            ),
+            "Gradient Boosting": GradientBoostingClassifier(
+                n_estimators=50, max_depth=4, learning_rate=0.1, subsample=0.85, random_state=42
+            ),
+            "Logistic Regression": LogisticRegression(
+                max_iter=300, tol=1e-3, solver="lbfgs", random_state=42, class_weight="balanced"
+            ),
+            "Decision Tree": DecisionTreeClassifier(
+                max_depth=8, min_samples_leaf=2, random_state=42, class_weight="balanced"
+            ),
+        })
+        return models
     else:
-        return {
-            "HistGradient Boosting Regressor": HistGradientBoostingRegressor(max_iter=80, max_depth=8, min_samples_leaf=5, l2_regularization=0.05, random_state=42),
-            "Random Forest Regressor": RandomForestRegressor(n_estimators=50, max_depth=12, min_samples_leaf=2, n_jobs=1, random_state=42),
-            "Extra Trees Regressor": ExtraTreesRegressor(n_estimators=50, max_depth=12, min_samples_leaf=2, n_jobs=1, random_state=42),
-            "Gradient Boosting Regressor": GradientBoostingRegressor(n_estimators=50, max_depth=4, learning_rate=0.1, subsample=0.85, random_state=42),
+        models = {}
+        if XGBRegressor is not None:
+            models["XGBoost Regressor"] = XGBRegressor(
+                n_estimators=50, max_depth=6, learning_rate=0.1, random_state=42, verbosity=0
+            )
+        if LGBMRegressor is not None:
+            models["LightGBM Regressor"] = LGBMRegressor(
+                n_estimators=50, max_depth=6, learning_rate=0.1, random_state=42, verbose=-1
+            )
+        models.update({
+            "HistGradient Boosting Regressor": HistGradientBoostingRegressor(
+                max_iter=80, max_depth=8, min_samples_leaf=5, l2_regularization=0.05, random_state=42
+            ),
+            "Random Forest Regressor": RandomForestRegressor(
+                n_estimators=50, max_depth=12, min_samples_leaf=2, n_jobs=1, random_state=42
+            ),
+            "Extra Trees Regressor": ExtraTreesRegressor(
+                n_estimators=50, max_depth=12, min_samples_leaf=2, n_jobs=1, random_state=42
+            ),
+            "Gradient Boosting Regressor": GradientBoostingRegressor(
+                n_estimators=50, max_depth=4, learning_rate=0.1, subsample=0.85, random_state=42
+            ),
             "Ridge Regression": Ridge(alpha=1.0, tol=1e-3),
-            "Decision Tree Regressor": DecisionTreeRegressor(max_depth=8, min_samples_leaf=2, random_state=42),
-        }
+            "Decision Tree Regressor": DecisionTreeRegressor(
+                max_depth=8, min_samples_leaf=2, random_state=42
+            ),
+        })
+        return models
+
 
 
 def _extract_feature_importance(
@@ -306,7 +369,9 @@ def train_automl_pipeline(
     dataset_id: int,
     excluded_features: list[str] | None = None,
     included_features: list[str] | None = None,
+    use_smote: bool = False,
 ) -> dict[str, Any]:
+
     """
     Run full zero-leakage AutoML benchmark pipeline:
     1. Preprocesses data with isolated train/test splitting.
@@ -331,7 +396,20 @@ def train_automl_pipeline(
     y_train = prep["y_train"]
     y_test = prep["y_test"]
 
+    # Opt-in SMOTE oversampling for class imbalance handling
+    if problem_type == "classification" and use_smote and SMOTE is not None:
+        try:
+            min_class_cnt = pd.Series(y_train).value_counts().min()
+            k_neighbors = min(5, max(1, min_class_cnt - 1))
+            if k_neighbors >= 1 and len(np.unique(y_train)) > 1:
+                smote = SMOTE(k_neighbors=k_neighbors, random_state=42)
+                X_train, y_train = smote.fit_resample(X_train, y_train)
+                print(f"[AutoML SMOTE] Applied SMOTE oversampling: new training shape {X_train.shape}")
+        except Exception as smote_err:
+            print(f"[AutoML SMOTE Notice] Could not apply SMOTE: {smote_err}")
+
     candidates = _get_candidate_models(problem_type)
+
     leaderboard = []
     trained_models = {}
     model_predictions = {}
@@ -533,6 +611,10 @@ def train_automl_pipeline(
         "created_at": time.time(),
     }
     joblib.dump(artifact, model_path)
+    try:
+        joblib.dump(artifact, MODELS_DIR / f"ds_{dataset_id}_model.joblib")
+    except Exception as fb_err:
+        print(f"[AutoML Dump Notice] Could not save fallback model artifact: {fb_err}")
 
     result_summary = {
         "dataset_id": dataset_id,
@@ -561,6 +643,7 @@ def train_automl_pipeline(
             "zero_leakage": True,
         },
         "model_file": str(model_path),
+        "model_filename": model_filename,
     }
 
     # Save benchmark cache
@@ -570,4 +653,91 @@ def train_automl_pipeline(
     except Exception as save_err:
         print(f"[AutoML Cache] Failed to save benchmark cache: {save_err}")
 
+
+
     return result_summary
+
+
+def predict_with_model(
+    model_file: str,
+    feature_inputs: dict[str, Any],
+) -> dict[str, Any]:
+    """
+    Run real-time inference using the serialized zero-leakage champion pipeline.
+    """
+    artifact_path = MODELS_DIR / model_file
+    if not artifact_path.exists():
+        raise FileNotFoundError(f"Model artifact '{model_file}' not found.")
+
+    bundle = joblib.load(artifact_path)
+    model = bundle["model"]
+    problem_type = bundle["problem_type"]
+    scaler = bundle["scaler"]
+    num_cols = bundle["num_cols"]
+    cat_cols = bundle["cat_cols"]
+    numeric_medians = bundle["numeric_medians"]
+    cat_modes = bundle["cat_modes"]
+    cat_vocab = bundle["cat_vocab"]
+    target_classes = bundle["target_classes"]
+    label_encoder = bundle["label_encoder"]
+
+    # Transform Single Input Row through Fitted Training Pipeline
+    row_df = pd.DataFrame(index=[0])
+
+    for col in num_cols:
+        raw_val = feature_inputs.get(col, numeric_medians.get(col, 0.0))
+        try:
+            val_f = float(raw_val)
+            if np.isnan(val_f) or np.isinf(val_f):
+                val_f = numeric_medians.get(col, 0.0)
+        except (ValueError, TypeError):
+            val_f = numeric_medians.get(col, 0.0)
+        row_df[col] = [val_f]
+
+    for col in cat_cols:
+        raw_cat = str(feature_inputs.get(col, cat_modes.get(col, "Missing")))
+        allowed = cat_vocab.get(col, [])
+        cat_capped = raw_cat if raw_cat in allowed else "Other"
+
+        for cat_opt in allowed:
+            row_df[f"{col}_{cat_opt}"] = [1.0 if cat_capped == cat_opt else 0.0]
+
+        if "Other" not in allowed:
+            row_df[f"{col}_Other"] = [1.0 if cat_capped == "Other" else 0.0]
+
+    # Ensure Feature Columns Match Exact Scaler Dimensions
+    X_clean = np.nan_to_num(row_df.values, nan=0.0, posinf=1e6, neginf=-1e6)
+    X_scaled = scaler.transform(X_clean)
+
+    pred = model.predict(X_scaled)[0]
+
+    if problem_type == "classification":
+        probs = None
+        if hasattr(model, "predict_proba"):
+            try:
+                raw_probs = model.predict_proba(X_scaled)[0]
+                probs = {target_classes[i]: round(float(raw_probs[i]) * 100, 2) for i in range(len(raw_probs))}
+            except Exception:
+                probs = None
+
+        if label_encoder:
+            try:
+                pred_label = str(label_encoder.inverse_transform([int(pred)])[0])
+            except Exception:
+                pred_label = str(pred)
+        else:
+            pred_label = str(pred)
+
+        return {
+            "prediction": pred_label,
+            "problem_type": "classification",
+            "probabilities": probs,
+            "model_name": bundle["model_name"],
+        }
+    else:
+        pred_val = round(float(pred), 4)
+        return {
+            "prediction": pred_val,
+            "problem_type": "regression",
+            "model_name": bundle["model_name"],
+        }
