@@ -24,6 +24,48 @@ FORBIDDEN_AST_NODES = (
 
 
 
+# The only table a user query may read. Anything else (file-reading table functions such as
+# read_csv('/any/path'), system tables, other schemas) would let a query escape the dataset.
+ALLOWED_TABLE = "dataset"
+
+# Belt and braces on top of the structural check below: functions that read files, list the
+# filesystem, run nested SQL strings, or inspect the server.
+BLOCKED_FUNCTION_NAMES = {
+    "glob", "sniff_csv", "query", "query_table", "getenv", "current_setting", "load_extension",
+    "parquet_scan", "csv_scan", "json_scan", "parquet_metadata", "parquet_schema",
+    "parquet_file_metadata", "parquet_kv_metadata", "iceberg_scan", "delta_scan",
+    "sqlite_scan", "postgres_scan", "mysql_scan", "pg_read_file", "pg_ls_dir",
+}
+
+
+def _function_name(node: exp.Expression) -> str:
+    if isinstance(node, exp.Anonymous):
+        return str(node.name or "").lower()
+    return type(node).__name__.lower()
+
+
+def _assert_safe_sources(ast: exp.Expression) -> None:
+    """Reject anything that reads from somewhere other than the user's own dataset."""
+    cte_names = {
+        str(cte.alias).lower()
+        for cte in ast.find_all(exp.CTE)
+        if cte.alias
+    }
+    for table in ast.find_all(exp.Table):
+        if not isinstance(table.this, exp.Identifier):
+            # FROM read_csv('/etc/passwd'), FROM glob('*'), FROM query('...') ...
+            raise ValueError("Table functions and file access are not permitted. Query the 'dataset' table only.")
+        if table.args.get("db") or table.args.get("catalog"):
+            raise ValueError("Only the 'dataset' table can be queried.")
+        name = str(table.name).lower()
+        if name != ALLOWED_TABLE and name not in cte_names:
+            raise ValueError(f"Unknown table '{table.name}'. Query the 'dataset' table only.")
+    for func in ast.find_all(exp.Func):
+        fname = _function_name(func)
+        if fname in BLOCKED_FUNCTION_NAMES or fname.startswith("read_") or fname.startswith("duckdb_") or fname.startswith("pragma_"):
+            raise ValueError(f"The function '{fname}' is not permitted.")
+
+
 def clean_sql(raw_sql: str) -> str:
     """Remove markdown code blocks, comments, and trailing semicolons."""
     cleaned = re.sub(r"```(?:sql)?\s*", "", raw_sql, flags=re.IGNORECASE)
@@ -78,6 +120,9 @@ def validate_sql(raw_sql: str, default_limit: int = DEFAULT_LIMIT) -> str:
         if isinstance(node, FORBIDDEN_AST_NODES):
             forbidden_name = type(node).__name__.upper()
             raise ValueError(f"Unsafe SQL operation detected: {forbidden_name} statements are strictly forbidden.")
+
+    # 3b. Only the user's own dataset may be read: no file access, no system tables
+    _assert_safe_sources(ast)
 
     # 4. Enforce row limit on parsed AST node
     existing_limit = ast.args.get("limit")

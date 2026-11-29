@@ -249,6 +249,28 @@ class TestGuestMode(unittest.TestCase):
         self.assertEqual(body["max_datasets"], settings.guest_max_datasets)
         self.assertTrue(body["enabled"])
 
+    def test_guest_cannot_read_other_peoples_files_through_sql(self):
+        a, b = self._guest(), self._guest()
+        ds_a = self.client.post("/datasets/samples/churn", headers=_auth(a["access_token"])).json()["dataset_id"]
+        ds_b = self.client.post("/datasets/samples/sales", headers=_auth(b["access_token"])).json()["dataset_id"]
+        # b learns where a's file lives on disk and tries to read it through the SQL box
+        path_a = os.path.join(_UPLOADS, str(a["user"]["id"]), "sample_customer_churn.csv").replace("\\", "/")
+        for sql in (f"SELECT * FROM read_csv_auto('{path_a}')", f"SELECT content FROM read_text('{path_a}')", f"SELECT * FROM glob('{_UPLOADS.replace(chr(92), '/')}/*/*')"):
+            res = self.client.post(
+                f"/datasets/{ds_b}/sql/query",
+                headers=_auth(b["access_token"]),
+                json={"mode": "raw_sql", "sql": sql, "query": "x"},
+            )
+            self.assertGreaterEqual(res.status_code, 400, sql)
+            self.assertNotIn("customer_id", res.text, sql)
+        # and the owner's own query still works
+        ok = self.client.post(
+            f"/datasets/{ds_a}/sql/query",
+            headers=_auth(a["access_token"]),
+            json={"mode": "raw_sql", "sql": "SELECT COUNT(*) AS n FROM dataset", "query": "count"},
+        )
+        self.assertEqual(ok.status_code, 200, ok.text)
+
     def test_connectors_need_account(self):
         token = self._guest()["access_token"]
         res = self.client.post("/connectors/sync", headers=_auth(token), json={})

@@ -114,8 +114,11 @@ def execute_sql_duckdb(file_path: str, sql_query: str) -> dict[str, Any]:
     try:
         source_expr = _format_duckdb_source(file_path)
         
-        # Create a temporary view named 'dataset' so user queries against 'dataset' work directly
-        conn.execute(f"CREATE VIEW dataset AS SELECT * FROM {source_expr}")
+        # Load the data into memory under the name 'dataset', THEN switch off all file access and lock
+        # the settings, so nothing in the user's query can read other files on the server.
+        conn.execute(f"CREATE TABLE dataset AS SELECT * FROM {source_expr}")
+        conn.execute("SET enable_external_access=false")
+        conn.execute("SET lock_configuration=true")
         
         # Get total dataset rows
         total_rows_res = conn.execute("SELECT COUNT(*) FROM dataset").fetchone()
