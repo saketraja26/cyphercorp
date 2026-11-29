@@ -9402,3 +9402,66 @@ button.landing-cta-btn-primary:disabled {
   font-size: 14px;
   line-height: 1.5;
 }
+
+
+/* Buttons that look like the landing links (they start a guest session instead of navigating) */
+button.landing-btn-primary,
+button.landing-btn-hero-primary {
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+button.landing-btn-primary:disabled,
+button.landing-btn-hero-primary:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.app-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60vh;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.auth-guest-option {
+  margin: 18px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.auth-guest-option button {
+  margin-top: 6px;
+  background: none;
+  border: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+
+.guest-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+}
+
+.guest-banner-actions .guest-banner-btn {
+  margin-left: 0;
+}
+
+.guest-banner-link {
+  font-size: 13px;
+  font-weight: 600;
+  color: #171717;
+  text-decoration: underline;
+}

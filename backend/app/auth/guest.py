@@ -31,6 +31,25 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def next_guest_expiry(created_at: datetime, now: datetime | None = None) -> datetime:
+    """When a guest session should end if it is active right now: idle timeout, capped by the hard limit."""
+    now = now or _utcnow()
+    return min(
+        created_at + timedelta(hours=settings.guest_session_hours),
+        now + timedelta(minutes=settings.guest_idle_minutes),
+    )
+
+
+async def touch_guest(db: AsyncSession, user: User) -> None:
+    """Activity keeps a guest session alive. Writes at most about once a minute."""
+    if not getattr(user, "is_guest", False) or user.guest_expires_at is None:
+        return
+    new_expiry = next_guest_expiry(user.created_at)
+    if new_expiry - user.guest_expires_at > timedelta(seconds=60):
+        user.guest_expires_at = new_expiry
+        await db.commit()
+
+
 def check_guest_rate_limit(ip: str) -> None:
     """Limit how many guest sessions one IP can open per hour (in-memory, per process)."""
     now = time.monotonic()
@@ -54,7 +73,7 @@ async def create_guest_user(db: AsyncSession) -> User:
         # Unusable: not a valid hash, so password login can never succeed.
         password_hash="!guest-no-password",
         is_guest=True,
-        guest_expires_at=_utcnow() + timedelta(hours=settings.guest_session_hours),
+        guest_expires_at=next_guest_expiry(_utcnow()),
         created_at=_utcnow(),
     )
     db.add(user)

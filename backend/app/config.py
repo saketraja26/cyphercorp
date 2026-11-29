@@ -33,6 +33,9 @@ class Settings(BaseSettings):
 
     # Guest mode (anonymous, no sign-in). Data is private to the session and auto-deleted.
     guest_mode_enabled: bool = True
+    # A guest session ends after this many minutes WITHOUT activity (each request pushes it back)...
+    guest_idle_minutes: int = 60
+    # ...but never lives longer than this many hours in total.
     guest_session_hours: int = 24
     guest_max_file_bytes: int = 10 * 1024 * 1024  # 10 MB
     guest_max_rows: int = 100_000

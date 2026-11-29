@@ -15,7 +15,7 @@ import {
   AlertCircle,
   ArrowLeft,
 } from "lucide-react";
-import { loginUser, registerUser, loginWithGoogle, isGuestSession } from "../services/api";
+import { loginUser, registerUser, loginWithGoogle, isGuestSession, getAccessToken, startGuestSession } from "../services/api";
 import SEOHead from "../components/SEOHead";
 
 const GoogleIcon = () => (
@@ -57,6 +57,7 @@ function Login() {
   const [successMsg, setSuccessMsg] = useState("");
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [guestBusy, setGuestBusy] = useState(false);
 
   const googleBtnContainerRef = useRef(null);
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
@@ -68,8 +69,7 @@ function Login() {
       navigate("/admin/dashboard", { replace: true });
       return;
     }
-    const token = localStorage.getItem("access_token");
-    if (token && !isGuestSession()) {
+    if (getAccessToken() && !isGuestSession()) {
       navigate("/dashboard", { replace: true });
     }
   }, [navigate]);
@@ -279,8 +279,8 @@ function Login() {
             <h2>{isRegister ? "Create CypherCorp Account" : "Sign in to CypherCorp"}</h2>
             <p className="subtitle">
               {isRegister
-                ? "Sign up to upload your private datasets and run automated AI analytics."
-                : "Enter your credentials to access your private datasets and models."}
+                ? "Create a free account to keep your files and history. You can also use CypherCorp without one."
+                : "Sign in to get back to your saved files and history. You do not need an account to try it."}
             </p>
           </div>
 
@@ -443,6 +443,28 @@ function Login() {
               }}
             >
               {isRegister ? "Sign In instead" : "Create one now"}
+            </button>
+          </div>
+
+          <div className="auth-guest-option">
+            <span>No account needed. Your files are not kept after you close the tab.</span>
+            <br />
+            <button
+              type="button"
+              disabled={guestBusy}
+              onClick={async () => {
+                setError("");
+                setGuestBusy(true);
+                try {
+                  await startGuestSession();
+                  navigate("/dashboard");
+                } catch (err) {
+                  setError(err.response?.data?.detail || "Could not start. Please try again.");
+                  setGuestBusy(false);
+                }
+              }}
+            >
+              {guestBusy ? "Opening your workspace..." : "Continue without signing in"}
             </button>
           </div>
         </div>

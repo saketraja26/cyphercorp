@@ -15,19 +15,14 @@ import {
   Menu,
   Home,
 } from "lucide-react";
-import { getCurrentUser, getCachedDatasets, getDatasets, logoutUser } from "../services/api";
+import { getAccessToken, getCurrentUser, getCachedDatasets, getDatasets, getStoredUser, logoutUser } from "../services/api";
 
 function Header({ onToggleMobileMenu }) {
   const location = useLocation();
   const navigate = useNavigate();
 
   const [user, setUser] = useState(() => {
-    try {
-      const stored = localStorage.getItem("user_info");
-      return stored ? JSON.parse(stored) : null;
-    } catch {
-      return null;
-    }
+    return getStoredUser();
   });
 
   const [showProfileMenu, setShowProfileMenu] = useState(false);
@@ -49,7 +44,7 @@ function Header({ onToggleMobileMenu }) {
         console.error("Could not fetch user profile:", err);
       }
     };
-    if (!user && localStorage.getItem("access_token")) {
+    if (!user && getAccessToken()) {
       fetchUser();
     }
   }, [user]);
@@ -64,7 +59,7 @@ function Header({ onToggleMobileMenu }) {
         console.error("Could not load datasets for search:", err);
       }
     };
-    if (localStorage.getItem("access_token")) {
+    if (getAccessToken()) {
       loadDatasets();
     }
   }, []);
@@ -303,7 +298,7 @@ function Header({ onToggleMobileMenu }) {
           <button
             className="avatar-btn"
             onClick={() => setShowProfileMenu(!showProfileMenu)}
-            title={user?.email || "User Profile"}
+            title={user?.is_guest ? "Guest (not signed in)" : user?.email || "User Profile"}
           >
             <div className="avatar">{initial}</div>
           </button>
@@ -311,8 +306,8 @@ function Header({ onToggleMobileMenu }) {
           {showProfileMenu && (
             <div className="profile-dropdown-menu">
               <div className="profile-info-header">
-                <strong>{user?.name || "CypherCorp User"}</strong>
-                <span>{user?.email || "user@cyphercorp.internal"}</span>
+                <strong>{user?.is_guest ? "Guest" : user?.name || "CypherCorp User"}</strong>
+                <span>{user?.is_guest ? "Not signed in. Nothing is kept." : user?.email || "user@cyphercorp.internal"}</span>
               </div>
 
               <div className="profile-menu-divider" />

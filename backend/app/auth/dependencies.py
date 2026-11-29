@@ -44,7 +44,7 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    from app.auth.guest import is_expired_guest
+    from app.auth.guest import is_expired_guest, touch_guest
 
     if is_expired_guest(user):
         raise HTTPException(
@@ -52,6 +52,8 @@ async def get_current_user(
             detail="Guest session expired. Sign in to keep your work.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    await touch_guest(db, user)  # being active keeps a guest session alive
 
     logger.debug("Auth success: user_id=%s", user.id)
     return user

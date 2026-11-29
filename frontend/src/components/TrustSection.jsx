@@ -4,7 +4,7 @@ import { getGuestPolicy } from "../services/api";
 
 // Shown until the live policy loads (or if the API is unreachable). Keep in step with
 // the defaults in backend/app/config.py.
-const FALLBACK = { enabled: true, session_hours: 24, max_file_mb: 10, max_rows: 100000, max_datasets: 8 };
+const FALLBACK = { enabled: true, idle_minutes: 60, session_hours: 24, max_file_mb: 10, max_rows: 100000, max_datasets: 8 };
 
 /**
  * Plain-language trust section. Every claim here is something the code does; guest limits
@@ -27,8 +27,8 @@ export default function TrustSection() {
     };
   }, []);
 
-  const hours = policy.session_hours;
-  const session = hours > 24 && hours % 24 === 0 ? `${hours / 24}-day` : `${hours}-hour`;
+  const idle = policy.idle_minutes;
+  const idleText = idle % 60 === 0 ? `${idle / 60} hour${idle === 60 ? "" : "s"}` : `${idle} minutes`;
 
   const cards = [
     {
@@ -40,7 +40,7 @@ export default function TrustSection() {
       Icon: Timer,
       title: "Guest data is temporary",
       body: policy.enabled
-        ? `With no sign-up, your files and results are deleted automatically when your ${session} session ends. Guests can upload files up to ${policy.max_file_mb} MB and ${policy.max_rows.toLocaleString()} rows. Save your workspace any time to keep it.`
+        ? `You do not need an account. Without one, nothing is kept: closing the tab ends your session, and anything left behind is deleted automatically after ${idleText} of inactivity. Guests can upload files up to ${policy.max_file_mb} MB and ${policy.max_rows.toLocaleString()} rows. Create an account only if you want to keep your files and history.`
         : "Guest sessions are switched off right now. Create a free account to get started.",
     },
     {

@@ -200,6 +200,7 @@ async def guest_policy():
     """Public: the guest-mode limits, so the website can state them accurately."""
     return {
         "enabled": settings.guest_mode_enabled,
+        "idle_minutes": settings.guest_idle_minutes,
         "session_hours": settings.guest_session_hours,
         "max_file_mb": settings.guest_max_file_bytes // (1024 * 1024),
         "max_rows": settings.guest_max_rows,
@@ -412,6 +413,12 @@ async def change_password(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if current_user.is_guest:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are using CypherCorp without an account, so there is no password to change. Create an account first.",
+        )
+
     if not data.current_password or not data.new_password:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

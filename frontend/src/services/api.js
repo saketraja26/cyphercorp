@@ -1,4 +1,8 @@
 import axios from "axios";
+import { clearAuth, getAccessToken, getStoredUser, isGuestSession, saveSession, updateStoredUser } from "./session";
+
+// Re-exported so pages keep importing the session helpers from one place.
+export { getAccessToken, getStoredUser, isGuestSession };
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || "http://127.0.0.1:8000",
@@ -7,7 +11,7 @@ const api = axios.create({
 
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem("access_token");
+    const token = getAccessToken();
     if (token) {
       config.headers = config.headers || {};
       config.headers.Authorization = `Bearer ${token}`;
@@ -31,14 +35,6 @@ export function clearUserCaches() {
   }
 }
 
-const isGuestStored = () => {
-  try {
-    return !!JSON.parse(localStorage.getItem("user_info") || "null")?.is_guest;
-  } catch {
-    return false;
-  }
-};
-
 // Several requests usually fail together when a session ends. Only the first should clear the session and
 // choose where to go, otherwise a later one (which no longer sees the guest flag) overrides the redirect.
 let sessionEnding = false;
@@ -50,13 +46,12 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
     if (error.response?.status === 401) {
-      const wasGuest = isGuestStored();
-      localStorage.removeItem("access_token");
-      localStorage.removeItem("user_info");
+      const wasGuest = isGuestSession();
+      clearAuth();
       clearUserCaches();
       const p = window.location.pathname;
       if (p !== "/login" && p !== "/register" && p !== "/" && !p.startsWith("/admin")) {
-        // A guest whose 24 hours ended gets an explanation on the homepage, not an unexplained login form.
+        // A guest whose session ended gets an explanation on the homepage, not an unexplained login form.
         sessionEnding = true; // the page is about to reload; ignore the other requests that fail with it
         window.location.href = wasGuest ? "/?session=expired" : "/login";
       }
@@ -96,15 +91,11 @@ export const loginUser = async ({ email, password }) => {
     if (data.is_admin || data.admin_token) {
       localStorage.setItem("admin_token", data.admin_token || data.access_token);
       localStorage.setItem("user_role", "admin");
-      localStorage.removeItem("access_token");
-      localStorage.removeItem("user_info");
+      clearAuth();
     } else if (data.access_token) {
-      localStorage.setItem("access_token", data.access_token);
+      saveSession(data.access_token, data.user);
       localStorage.removeItem("admin_token");
       localStorage.removeItem("user_role");
-      if (data.user) {
-        localStorage.setItem("user_info", JSON.stringify(data.user));
-      }
     }
     return data;
   } catch (err) {
@@ -115,8 +106,7 @@ export const loginUser = async ({ email, password }) => {
         if (adminRes?.admin_token) {
           localStorage.setItem("admin_token", adminRes.admin_token);
           localStorage.setItem("user_role", "admin");
-          localStorage.removeItem("access_token");
-          localStorage.removeItem("user_info");
+          clearAuth();
           return {
             is_admin: true,
             admin_token: adminRes.admin_token,
@@ -132,43 +122,36 @@ export const loginUser = async ({ email, password }) => {
   }
 };
 
-export const getStoredUser = () => {
-  try {
-    return JSON.parse(localStorage.getItem("user_info") || "null");
-  } catch {
-    return null;
-  }
-};
-
-export const isGuestSession = () =>
-  !!localStorage.getItem("access_token") && !!getStoredUser()?.is_guest;
-
 // Public guest-mode limits (session length, upload caps) for the website's trust copy.
 export const getGuestPolicy = async () => {
   const response = await api.get("/auth/guest/policy");
   return response.data;
 };
 
-// Open an anonymous workspace: no account, data is private and auto-deleted.
-export const startGuestSession = async () => {
-  const response = await api.post("/auth/guest");
-  localStorage.setItem("access_token", response.data.access_token);
-  localStorage.removeItem("admin_token");
-  localStorage.removeItem("user_role");
-  clearUserCaches();
-  if (response.data.user) {
-    localStorage.setItem("user_info", JSON.stringify(response.data.user));
+// Open an anonymous workspace: no account needed. It belongs to this browser tab, and the server deletes its
+// files after a period of inactivity. If one is already being started (React runs effects twice in
+// development), everyone waits for the same request.
+let guestStart = null;
+export const startGuestSession = () => {
+  if (!guestStart) {
+    guestStart = api
+      .post("/auth/guest")
+      .then((response) => {
+        clearUserCaches();
+        saveSession(response.data.access_token, response.data.user, { guest: true });
+        return response.data;
+      })
+      .finally(() => {
+        guestStart = null;
+      });
   }
-  return response.data;
+  return guestStart;
 };
 
 // Turn the current guest session into a saved account (all data is kept).
 export const upgradeGuest = async ({ name, email, password }) => {
   const response = await api.post("/auth/guest/upgrade", { name, email, password });
-  localStorage.setItem("access_token", response.data.access_token);
-  if (response.data.user) {
-    localStorage.setItem("user_info", JSON.stringify(response.data.user));
-  }
+  saveSession(response.data.access_token, response.data.user); // now remembered on this device
   return response.data;
 };
 
@@ -176,10 +159,7 @@ export const registerUser = async ({ name, email, password }) => {
   clearUserCaches();
   const response = await api.post("/auth/register", { name, email, password });
   if (response.data.access_token) {
-    localStorage.setItem("access_token", response.data.access_token);
-    if (response.data.user) {
-      localStorage.setItem("user_info", JSON.stringify(response.data.user));
-    }
+    saveSession(response.data.access_token, response.data.user);
   }
   return response.data;
 };
@@ -188,27 +168,20 @@ export const loginWithGoogle = async (credential) => {
   clearUserCaches();
   const response = await api.post("/auth/google", { credential });
   if (response.data.access_token) {
-    localStorage.setItem("access_token", response.data.access_token);
-    if (response.data.user) {
-      localStorage.setItem("user_info", JSON.stringify(response.data.user));
-    }
+    saveSession(response.data.access_token, response.data.user);
   }
   return response.data;
 };
 
 export const getCurrentUser = async () => {
   const response = await api.get("/auth/me");
-  if (response.data) {
-    localStorage.setItem("user_info", JSON.stringify(response.data));
-  }
+  updateStoredUser(response.data);
   return response.data;
 };
 
 export const updateProfile = async ({ name }) => {
   const response = await api.put("/auth/profile", { name });
-  if (response.data) {
-    localStorage.setItem("user_info", JSON.stringify(response.data));
-  }
+  updateStoredUser(response.data);
   return response.data;
 };
 
@@ -221,8 +194,7 @@ export const changePassword = async ({ current_password, new_password }) => {
 };
 
 export const logoutUser = () => {
-  localStorage.removeItem("access_token");
-  localStorage.removeItem("user_info");
+  clearAuth();
   clearUserCaches();
   window.location.href = "/";
 };

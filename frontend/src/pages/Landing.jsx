@@ -28,13 +28,13 @@ import HeroCellGrid from "../components/HeroCellGrid";
 import ScrollStages from "../components/ScrollStages";
 import AudienceTabs from "../components/AudienceTabs";
 import TrustSection from "../components/TrustSection";
-import { startGuestSession, loadSample } from "../services/api";
+import { startGuestSession, loadSample, getAccessToken } from "../services/api";
 
 export default function Landing() {
   const navigate = useNavigate();
   const [openFaq, setOpenFaq] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [isLoggedIn] = useState(() => !!localStorage.getItem("access_token"));
+  const [isLoggedIn] = useState(() => !!getAccessToken());
   const [guestBusy, setGuestBusy] = useState(false);
   const [sessionExpired] = useState(() => new URLSearchParams(window.location.search).get("session") === "expired");
   const [guestError, setGuestError] = useState("");
@@ -142,10 +142,10 @@ export default function Landing() {
                 <Link to="/login" className="landing-btn-secondary">
                   Sign In
                 </Link>
-                <Link to="/register" className="landing-btn-primary">
-                  <span>Get Started</span>
+                <button type="button" className="landing-btn-primary" onClick={() => tryAsGuest(true)} disabled={guestBusy}>
+                  <span>Try it free</span>
                   <ArrowRight size={14} />
-                </Link>
+                </button>
               </>
             )}
           </div>
@@ -158,10 +158,15 @@ export default function Landing() {
                 <ArrowRight size={13} />
               </Link>
             ) : (
-              <Link to="/register" className="landing-btn-primary landing-btn-mobile-quick">
-                <span>Start Free</span>
+              <button
+                type="button"
+                className="landing-btn-primary landing-btn-mobile-quick"
+                onClick={() => tryAsGuest(true)}
+                disabled={guestBusy}
+              >
+                <span>Try free</span>
                 <ArrowRight size={13} />
-              </Link>
+              </button>
             )}
             <button
               className="landing-mobile-menu-btn"
@@ -228,14 +233,18 @@ export default function Landing() {
                   >
                     Sign In
                   </Link>
-                  <Link
-                    to="/register"
+                  <button
+                    type="button"
                     className="landing-btn-primary mobile-full-btn"
-                    onClick={() => setMobileMenuOpen(false)}
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      tryAsGuest(true);
+                    }}
+                    disabled={guestBusy}
                   >
-                    <span>Get Started Free</span>
+                    <span>Try it free, no sign-up</span>
                     <ArrowRight size={14} />
-                  </Link>
+                  </button>
                 </>
               )}
             </div>
@@ -325,8 +334,8 @@ export default function Landing() {
               </div>
               <div className="landing-stat-divider" />
               <div className="landing-stat-item">
-                <div className="landing-stat-val">24 hours</div>
-                <div className="landing-stat-lbl">Then guest data is deleted</div>
+                <div className="landing-stat-val">Not kept</div>
+                <div className="landing-stat-lbl">Gone when you close the tab</div>
               </div>
             </div>
           </div>
@@ -487,12 +496,12 @@ export default function Landing() {
                 </Link>
               ) : (
                 <>
-                  <Link to="/register" className="landing-btn-hero-primary">
-                    <span>Create Free Account</span>
+                  <button type="button" className="landing-btn-hero-primary" onClick={() => tryAsGuest(true)} disabled={guestBusy}>
+                    <span>Try it free, no sign-up</span>
                     <ArrowRight size={16} />
-                  </Link>
+                  </button>
                   <Link to="/login" className="landing-btn-hero-secondary">
-                    <span>Sign In to Workspace</span>
+                    <span>Sign in to keep your history</span>
                   </Link>
                 </>
               )}

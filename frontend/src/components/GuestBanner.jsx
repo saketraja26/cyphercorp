@@ -1,25 +1,16 @@
 import { useEffect, useState } from "react";
-import { Clock, X } from "lucide-react";
-import { getStoredUser, isGuestSession, upgradeGuest } from "../services/api";
-
-function formatRemaining(expiresAt) {
-  if (!expiresAt) return "";
-  const ms = new Date(expiresAt + (expiresAt.endsWith("Z") ? "" : "Z")).getTime() - Date.now();
-  if (Number.isNaN(ms)) return "";
-  if (ms <= 0) return "expired";
-  const mins = Math.floor(ms / 60000);
-  const h = Math.floor(mins / 60);
-  return h > 0 ? `${h}h ${mins % 60}m left` : `${mins}m left`;
-}
+import { Link } from "react-router-dom";
+import { Info, X } from "lucide-react";
+import { getGuestPolicy, isGuestSession, upgradeGuest } from "../services/api";
 
 /**
- * Shown only for anonymous guest sessions. Explains the privacy/expiry terms and lets
- * the guest "Save this workspace" by creating an account in place (data is kept).
+ * Shown only while someone is using the app without an account. It says plainly that nothing is kept, and
+ * offers to keep it: "Save my work" turns this session into an account without losing the files, and
+ * "Sign in" is for people who already have one.
  */
 export default function GuestBanner() {
   const guest = isGuestSession();
-  const user = getStoredUser();
-  const [remaining, setRemaining] = useState(() => formatRemaining(user?.guest_expires_at));
+  const [idleMinutes, setIdleMinutes] = useState(60);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [error, setError] = useState("");
@@ -27,9 +18,16 @@ export default function GuestBanner() {
 
   useEffect(() => {
     if (!guest) return undefined;
-    const id = setInterval(() => setRemaining(formatRemaining(user?.guest_expires_at)), 60000);
-    return () => clearInterval(id);
-  }, [guest, user?.guest_expires_at]);
+    let cancelled = false;
+    getGuestPolicy()
+      .then((p) => !cancelled && p.idle_minutes && setIdleMinutes(p.idle_minutes))
+      .catch(() => {
+        // keep the default wording
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [guest]);
 
   if (!guest) return null;
 
@@ -41,7 +39,7 @@ export default function GuestBanner() {
       await upgradeGuest(form);
       window.location.reload();
     } catch (err) {
-      setError(err.response?.data?.detail || "Could not save your workspace. Please try again.");
+      setError(err.response?.data?.detail || "Could not save your work. Please try again.");
       setBusy(false);
     }
   };
@@ -49,34 +47,29 @@ export default function GuestBanner() {
   return (
     <>
       <div className="guest-banner" role="status">
-        <Clock size={14} aria-hidden="true" />
+        <Info size={14} aria-hidden="true" />
         <span>
-          Guest session{remaining ? ` · ${remaining}` : ""} · your files are private and deleted
-          automatically.
+          You are using CypherCorp without an account, so nothing is kept. Your files are removed when you close this tab, or after{" "}
+          {idleMinutes} minutes without activity.
         </span>
-        <button type="button" className="guest-banner-btn" onClick={() => setOpen(true)}>
-          Save this workspace
-        </button>
+        <span className="guest-banner-actions">
+          <button type="button" className="guest-banner-btn" onClick={() => setOpen(true)}>
+            Save my work
+          </button>
+          <Link to="/login" className="guest-banner-link">
+            Sign in
+          </Link>
+        </span>
       </div>
 
       {open && (
         <div className="guest-modal-backdrop" onClick={() => setOpen(false)}>
-          <form
-            className="guest-modal"
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={submit}
-            aria-label="Save this workspace"
-          >
-            <button
-              type="button"
-              className="guest-modal-close"
-              onClick={() => setOpen(false)}
-              aria-label="Close"
-            >
+          <form className="guest-modal" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label="Save my work">
+            <button type="button" className="guest-modal-close" onClick={() => setOpen(false)} aria-label="Close">
               <X size={16} />
             </button>
-            <h3>Save this workspace</h3>
-            <p>Create a free account and keep everything you have uploaded so far.</p>
+            <h3>Keep your files and history</h3>
+            <p>Create a free account and everything you have done so far is saved. Next time, just sign in.</p>
             <input
               placeholder="Name"
               value={form.name}
@@ -101,7 +94,7 @@ export default function GuestBanner() {
             />
             {error && <div className="guest-modal-error">{error}</div>}
             <button type="submit" className="guest-banner-btn guest-modal-submit" disabled={busy}>
-              {busy ? "Saving…" : "Create account & keep my data"}
+              {busy ? "Saving..." : "Create account and keep my work"}
             </button>
           </form>
         </div>

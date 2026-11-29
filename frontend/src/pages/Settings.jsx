@@ -15,7 +15,7 @@ import {
   KeyRound,
   Fingerprint,
 } from "lucide-react";
-import { getCurrentUser, updateProfile, changePassword, logoutUser } from "../services/api";
+import { getCurrentUser, getStoredUser, updateProfile, changePassword, logoutUser } from "../services/api";
 import SEOHead from "../components/SEOHead";
 
 function Settings() {
@@ -52,9 +52,8 @@ function Settings() {
     const fetchUser = async () => {
       try {
         // Try local storage cache first
-        const cached = localStorage.getItem("user_info");
-        if (cached) {
-          const parsed = JSON.parse(cached);
+        const parsed = getStoredUser();
+        if (parsed) {
           setUserData(parsed);
           setNameInput(parsed.name || "");
         }
@@ -187,7 +186,7 @@ function Settings() {
           </div>
           <div className="settings-pill-stat">
             <span className="pill-label">Email</span>
-            <span className="pill-value">{userData.email || "—"}</span>
+            <span className="pill-value">{userData.is_guest ? "Guest (no account)" : userData.email || "—"}</span>
           </div>
           <div className="settings-pill-stat">
             <span className="pill-label">Member Since</span>
@@ -229,7 +228,7 @@ function Settings() {
                 <h3>{userData.name || "User Account"}</h3>
                 <p className="profile-email-badge">
                   <Mail size={13} />
-                  <span>{userData.email}</span>
+                  <span>{userData.is_guest ? "Not signed in. Create an account to keep your files." : userData.email}</span>
                 </p>
                 <div className="profile-meta-tags">
                   <span className="meta-tag">
