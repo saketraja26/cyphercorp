@@ -17,16 +17,48 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
+// Everything cached in this browser on behalf of the signed-in user. Cleared whenever the user changes
+// (logout, expiry, a different sign-in) so the next person on a shared computer cannot see it.
+export function clearUserCaches() {
+  try {
+    localStorage.removeItem("cached_datasets");
+    localStorage.removeItem("cached_datasets_timestamp");
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith("ml_benchmark_"))
+      .forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // storage unavailable: nothing cached to clear
+  }
+}
+
+const isGuestStored = () => {
+  try {
+    return !!JSON.parse(localStorage.getItem("user_info") || "null")?.is_guest;
+  } catch {
+    return false;
+  }
+};
+
+// Several requests usually fail together when a session ends. Only the first should clear the session and
+// choose where to go, otherwise a later one (which no longer sees the guest flag) overrides the redirect.
+let sessionEnding = false;
+
 api.interceptors.response.use(
   (response) => response,
   (error) => {
+    if (error.response?.status === 401 && sessionEnding) {
+      return Promise.reject(error);
+    }
     if (error.response?.status === 401) {
+      const wasGuest = isGuestStored();
       localStorage.removeItem("access_token");
       localStorage.removeItem("user_info");
-      localStorage.removeItem("cached_datasets");
+      clearUserCaches();
       const p = window.location.pathname;
-      if (p !== "/login" && p !== "/register" && !p.startsWith("/admin")) {
-        window.location.href = "/login";
+      if (p !== "/login" && p !== "/register" && p !== "/" && !p.startsWith("/admin")) {
+        // A guest whose 24 hours ended gets an explanation on the homepage, not an unexplained login form.
+        sessionEnding = true; // the page is about to reload; ignore the other requests that fail with it
+        window.location.href = wasGuest ? "/?session=expired" : "/login";
       }
     }
     return Promise.reject(error);
@@ -56,6 +88,7 @@ export const warmUpBackend = async () => {
 
 export const loginUser = async ({ email, password }) => {
   const cleanIdentifier = (email || "").trim();
+  clearUserCaches();
 
   try {
     const response = await api.post("/auth/login", { email: cleanIdentifier, password });
@@ -122,7 +155,7 @@ export const startGuestSession = async () => {
   localStorage.setItem("access_token", response.data.access_token);
   localStorage.removeItem("admin_token");
   localStorage.removeItem("user_role");
-  localStorage.removeItem("cached_datasets");
+  clearUserCaches();
   if (response.data.user) {
     localStorage.setItem("user_info", JSON.stringify(response.data.user));
   }
@@ -140,6 +173,7 @@ export const upgradeGuest = async ({ name, email, password }) => {
 };
 
 export const registerUser = async ({ name, email, password }) => {
+  clearUserCaches();
   const response = await api.post("/auth/register", { name, email, password });
   if (response.data.access_token) {
     localStorage.setItem("access_token", response.data.access_token);
@@ -151,6 +185,7 @@ export const registerUser = async ({ name, email, password }) => {
 };
 
 export const loginWithGoogle = async (credential) => {
+  clearUserCaches();
   const response = await api.post("/auth/google", { credential });
   if (response.data.access_token) {
     localStorage.setItem("access_token", response.data.access_token);
@@ -188,7 +223,7 @@ export const changePassword = async ({ current_password, new_password }) => {
 export const logoutUser = () => {
   localStorage.removeItem("access_token");
   localStorage.removeItem("user_info");
-  localStorage.removeItem("cached_datasets");
+  clearUserCaches();
   window.location.href = "/";
 };
 
@@ -353,7 +388,16 @@ export const getForecastCandidates = async (datasetId) => {
 
 export const runForecast = async (
   datasetId,
-  { target_column, date_column, forecast_horizon = 30, frequency = "auto", model_type = "auto", confidence_interval = 0.95 }
+  {
+    target_column,
+    date_column,
+    forecast_horizon = 30,
+    frequency = "auto",
+    model_type = "auto",
+    confidence_interval = 0.95,
+    aggregation = "mean",
+    resample = null,
+  }
 ) => {
   if (!datasetId) {
     throw new Error("Dataset ID is missing");
@@ -365,6 +409,8 @@ export const runForecast = async (
     frequency,
     model_type,
     confidence_interval,
+    aggregation,
+    resample,
   });
   return response.data;
 };

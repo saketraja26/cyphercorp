@@ -36,6 +36,7 @@ export default function Landing() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isLoggedIn] = useState(() => !!localStorage.getItem("access_token"));
   const [guestBusy, setGuestBusy] = useState(false);
+  const [sessionExpired] = useState(() => new URLSearchParams(window.location.search).get("session") === "expired");
   const [guestError, setGuestError] = useState("");
 
   // arg: true (default) opens the churn sample in the analysis; false lands on uploads;
@@ -251,6 +252,13 @@ export default function Landing() {
               <Sparkles size={14} />
               <span>Understand · Ask · Predict</span>
             </div>
+
+            {sessionExpired && (
+              <p role="status" className="landing-notice">
+                Your guest session ended, so the files from it were removed. Start a new one below, or create a free account to keep
+                your work next time.
+              </p>
+            )}
 
             <h1 id="hero-heading" className="landing-hero-title">
               Your spreadsheet has a story. Find it in 30&nbsp;seconds.

@@ -40,6 +40,7 @@ import {
   uploadDataset,
 } from "../services/api";
 import SEOHead from "../components/SEOHead";
+import EasyClean from "../components/EasyClean";
 
 // Client-side CSV Text Parser for instant profiling fallback
 const parseCsvTextSample = (csvText) => {
@@ -215,6 +216,7 @@ export default function DataStudio() {
   const [cleaningInProgress, setCleaningInProgress] = useState(false);
   const [activeCleaningAction, setActiveCleaningAction] = useState(null); // "auto" | "preview" | "save"
   const [cleaningReport, setCleaningReport] = useState(null);
+  const [lastRun, setLastRun] = useState(null); // { applied, report } of the latest cleanup or preview
   const [previewData, setPreviewData] = useState([]);
   const [originalPreviewData, setOriginalPreviewData] = useState([]);
   const [previewColumns, setPreviewColumns] = useState([]);
@@ -398,7 +400,7 @@ export default function DataStudio() {
 
       const res = await uploadDataset(file);
       const newDs = res.dataset || res;
-      setUploadSuccess(`Dataset '${file.name}' ingested successfully.`);
+      setUploadSuccess(`Added '${file.name}'.`);
 
       const refreshed = await getDatasets(true);
       setDatasets(refreshed.data || []);
@@ -409,7 +411,7 @@ export default function DataStudio() {
       }
     } catch (err) {
       console.error("Upload error:", err);
-      setErrorMessage(err.response?.data?.detail || "Failed to ingest file.");
+      setErrorMessage(err.response?.data?.detail || "We could not read that file. Please check it is a spreadsheet or data file and try again.");
     } finally {
       setUploading(false);
     }
@@ -439,6 +441,7 @@ export default function DataStudio() {
       setDatasetProfile(res.profile);
       setPreviewData(res.preview || []);
       setCleaningReport(null);
+      setLastRun(null);
 
       const refreshed = await getDatasets(true);
       setDatasets(refreshed.data || []);
@@ -471,6 +474,7 @@ export default function DataStudio() {
       ]);
 
       setCleaningReport(res.report);
+      setLastRun({ applied: !previewOnly, report: res.report });
       setPreviewData(res.preview || []);
       setOriginalPreviewData(res.original_preview || []);
       setPreviewColumns(res.columns || []);
@@ -489,7 +493,7 @@ export default function DataStudio() {
         setShowChangesModal(true);
       } else {
         setUploadSuccess(
-          `Dataset cleaned successfully (${res.report?.missing_values_resolved || 0} missing values resolved, ${res.report?.duplicates_removed || 0} duplicates removed, ${res.report?.outliers_treated || 0} outliers treated).`
+          `Cleaned. Filled ${res.report?.missing_values_resolved || 0} blanks, removed ${res.report?.duplicates_removed || 0} repeated rows, reined in ${res.report?.outliers_treated || 0} extreme numbers.`
         );
         const refreshed = await getDatasets(true);
         setDatasets(refreshed.data || []);
@@ -504,35 +508,6 @@ export default function DataStudio() {
       console.error("Cleaning error:", err);
       const errDetail = err.response?.data?.detail || "Data cleaning pipeline execution error.";
       setErrorMessage(errDetail);
-
-      // Fallback Dry-Run Report so preview modal ALWAYS opens smoothly if preview requested
-      if (previewOnly) {
-        const fallbackReport = {
-          mode: cleaningMode,
-          initial_quality_score: { overall_score: 75 },
-          final_quality_score: { overall_score: 95 },
-          quality_gain: 20,
-          original_shape: [selectedDataset?.row_count || previewData.length, effectiveColumns.length],
-          cleaned_shape: [selectedDataset?.row_count || previewData.length, effectiveColumns.length],
-          missing_values_resolved: datasetProfile?.total_missing_cells || 0,
-          duplicates_removed: datasetProfile?.duplicate_rows || 0,
-          outliers_treated: datasetProfile?.total_outliers || 0,
-          rows_removed: 0,
-          audit_log: [
-            `Global Numerical Strategy: ${customConfig.numerical_handling.strategy}`,
-            `Outlier Detection: ${customConfig.outliers.detection_method} (${customConfig.outliers.treatment_method})`,
-            `Categorical Encoding: ${customConfig.categorical_handling.encoding}`,
-            `Column Overrides: ${Object.keys(customConfig.column_rules || {}).length} rules configured`,
-            `Validation Note: ${errDetail}`,
-          ],
-          changed_values: [],
-          removed_rows_sample: [],
-          changed_columns_info: [],
-          encoding_info: [],
-        };
-        setCleaningReport(fallbackReport);
-        setShowChangesModal(true);
-      }
     } finally {
       setCleaningInProgress(false);
       setActiveCleaningAction(null);
@@ -594,8 +569,8 @@ export default function DataStudio() {
   return (
     <main className="dashboard analysis-page" style={{ paddingBottom: "40px" }}>
       <SEOHead
-        title="Data Studio: Multi-Format Ingestion & Customized Data Cleaning"
-        description="Production-grade customized data cleaning workspace supporting numerical/categorical strategies, outlier remediation, encoders, and diff previews."
+        title="Clean up your data"
+        description="Fix blank spots, repeated rows and odd numbers in your spreadsheet in a few clicks. Your original file is always kept."
         canonicalUrl="https://www.cyphercorp.in/studio"
       />
 
@@ -603,10 +578,10 @@ export default function DataStudio() {
       <section className="analysis-header" style={{ marginBottom: "20px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "16px" }}>
           <div>
-            <p className="eyebrow">DATA PREPARATION &amp; SANITIZATION</p>
-            <h1 className="analysis-title">Data Studio</h1>
+            <p className="eyebrow">CLEAN UP YOUR DATA</p>
+            <h1 className="analysis-title">Clean up your data</h1>
             <p className="analysis-intro" style={{ maxWidth: "620px" }}>
-              Deep schema profiling, separate numerical &amp; categorical pipelines, outlier remediation, encoders, and reproducible transformations.
+              Fix blank spots, repeated rows and odd numbers in a few clicks. Your original file is always kept, so you can undo anything.
             </p>
           </div>
 
@@ -614,7 +589,7 @@ export default function DataStudio() {
             {/* Dataset Selector Dropdown */}
             {datasets.length > 0 && (
               <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 600 }}>Active Dataset:</span>
+                <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 600 }}>Your file:</span>
                 <select
                   className="studio-select"
                   value={selectedDatasetId || ""}
@@ -628,7 +603,7 @@ export default function DataStudio() {
                 >
                   {datasets.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.name} ({d.row_count} rows &times; {d.column_count} cols)
+                      {d.name} ({d.row_count?.toLocaleString()} rows)
                     </option>
                   ))}
                 </select>
@@ -643,7 +618,7 @@ export default function DataStudio() {
               style={{ fontSize: "12px", padding: "8px 14px", display: "inline-flex", alignItems: "center", gap: "6px" }}
             >
               <Plus size={14} />
-              <span>{showUploadBox ? "Hide Upload Box" : "Add Another Dataset"}</span>
+              <span>{showUploadBox ? "Hide upload" : "Add another file"}</span>
             </button>
 
             {selectedDatasetId && (
@@ -652,7 +627,7 @@ export default function DataStudio() {
                 onClick={() => navigate(`/forecast/${selectedDatasetId}`)}
                 style={{ fontSize: "12px", padding: "8px 14px", display: "inline-flex", alignItems: "center", gap: "6px" }}
               >
-                <TrendingUp size={14} /> Open Forecasting Studio
+                <TrendingUp size={14} /> See what is coming next
               </button>
             )}
           </div>
@@ -662,7 +637,7 @@ export default function DataStudio() {
       {/* Notifications */}
       {errorMessage && (
         <section className="sql-error-card" style={{ marginBottom: "20px" }}>
-          <p className="eyebrow">PIPELINE NOTICE</p>
+          <p className="eyebrow">SOMETHING TO KNOW</p>
           <p>{errorMessage}</p>
         </section>
       )}
@@ -678,7 +653,7 @@ export default function DataStudio() {
       {showUploadBox && (
         <section className="analysis-section" style={{ margin: "0 0 24px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-            <span className="eyebrow">INGEST NEW DATASET</span>
+            <span className="eyebrow">ADD A FILE</span>
             {selectedDatasetId && (
               <button
                 type="button"
@@ -686,7 +661,7 @@ export default function DataStudio() {
                 onClick={() => setShowUploadBox(false)}
                 style={{ fontSize: "11px", padding: "3px 8px" }}
               >
-                <X size={13} /> Close Window
+                <X size={13} /> Close
               </button>
             )}
           </div>
@@ -730,7 +705,7 @@ export default function DataStudio() {
               Drop files here or click to browse
             </h3>
             <p style={{ fontSize: "12px", color: "var(--muted)", margin: "0 0 12px" }}>
-              Streaming parser for CSV, Excel (.xlsx), Parquet, and JSON datasets.
+              Works with Excel, CSV, JSON and Parquet files.
             </p>
 
             <div style={{ display: "flex", justifyContent: "center", gap: "6px", flexWrap: "wrap" }}>
@@ -763,46 +738,46 @@ export default function DataStudio() {
           {datasetProfile && (
             <div className="summary-metric-bar">
               <div>
-                <span className="eyebrow" style={{ display: "block", marginBottom: "2px" }}>DATASET OVERVIEW</span>
+                <span className="eyebrow" style={{ display: "block", marginBottom: "2px" }}>YOUR DATA AT A GLANCE</span>
                 <span style={{ fontSize: "16px", fontWeight: 800, color: "var(--text)" }}>
                   {datasetProfile.total_rows?.toLocaleString() || 0} rows &times; {datasetProfile.total_columns || 0} columns
                 </span>
               </div>
 
               <div className="summary-stat-group">
-                <div className="summary-stat-pill" title="Numerical features">
+                <div className="summary-stat-pill" title="Columns of numbers">
                   <Hash size={13} style={{ color: "var(--text)" }} />
-                  <span>Numeric</span>
+                  <span>Numbers</span>
                   <span className="val">{datasetProfile.numeric_count}</span>
                 </div>
-                <div className="summary-stat-pill" title="Categorical features">
+                <div className="summary-stat-pill" title="Columns of text or categories">
                   <FileText size={13} style={{ color: "var(--text)" }} />
-                  <span>Categorical</span>
+                  <span>Text</span>
                   <span className="val">{datasetProfile.categorical_count}</span>
                 </div>
-                <div className="summary-stat-pill" title="Datetime columns">
+                <div className="summary-stat-pill" title="Columns with dates">
                   <Calendar size={13} style={{ color: "var(--text)" }} />
-                  <span>Datetime</span>
+                  <span>Dates</span>
                   <span className="val">{datasetProfile.datetime_count}</span>
                 </div>
-                <div className="summary-stat-pill" title="Boolean columns">
+                <div className="summary-stat-pill" title="Yes/No columns">
                   <Binary size={13} style={{ color: "var(--text)" }} />
-                  <span>Boolean</span>
+                  <span>Yes/No</span>
                   <span className="val">{datasetProfile.boolean_count}</span>
                 </div>
-                <div className="summary-stat-pill" title="Missing cells">
+                <div className="summary-stat-pill" title="Blank cells">
                   <AlertCircle size={13} style={{ color: datasetProfile.total_missing_cells > 0 ? "var(--warning)" : "var(--success)" }} />
-                  <span>Missing</span>
+                  <span>Blanks</span>
                   <span className="val">{datasetProfile.total_missing_cells}</span>
                 </div>
-                <div className="summary-stat-pill" title="Duplicate rows">
+                <div className="summary-stat-pill" title="Repeated rows">
                   <Layers size={13} style={{ color: datasetProfile.duplicate_rows > 0 ? "var(--warning)" : "var(--success)" }} />
-                  <span>Duplicates</span>
+                  <span>Repeats</span>
                   <span className="val">{datasetProfile.duplicate_rows}</span>
                 </div>
-                <div className="summary-stat-pill" title="Potential outliers">
+                <div className="summary-stat-pill" title="Very high or very low numbers">
                   <TrendingUp size={13} style={{ color: datasetProfile.total_outliers > 0 ? "var(--warning)" : "var(--success)" }} />
-                  <span>Outliers</span>
+                  <span>Unusual</span>
                   <span className="val">{datasetProfile.total_outliers}</span>
                 </div>
               </div>
@@ -816,7 +791,7 @@ export default function DataStudio() {
                   style={{ fontSize: "11px", padding: "6px 12px", display: "inline-flex", alignItems: "center", gap: "6px" }}
                 >
                   <RotateCcw size={13} className={restoring ? "animate-spin" : ""} />
-                  <span>Restore Original Dataset</span>
+                  <span>Undo: back to my original</span>
                 </button>
               )}
             </div>
@@ -825,8 +800,8 @@ export default function DataStudio() {
           {/* Mode Selector & Pipeline Section Heading */}
           <div className="section-heading" style={{ marginBottom: "16px" }}>
             <div>
-              <p className="eyebrow">CLEANING WORKSPACE</p>
-              <h2>Sanitization Pipeline &amp; Column Control</h2>
+              <p className="eyebrow">CHOOSE HOW</p>
+              <h2>Tidy up your data</h2>
             </div>
 
             <div style={{ display: "flex", gap: "4px", background: "var(--surface-alt)", padding: "3px", border: "1px solid var(--border)" }}>
@@ -843,7 +818,7 @@ export default function DataStudio() {
                   color: cleaningMode === "automated" ? "#fff" : "var(--muted)",
                 }}
               >
-                ✨ Automated Mode
+                ✨ Easy (recommended)
               </button>
               <button
                 type="button"
@@ -858,44 +833,29 @@ export default function DataStudio() {
                   color: cleaningMode === "customized" ? "#fff" : "var(--muted)",
                 }}
               >
-                🛠️ Customized Mode
+                🛠️ I want to choose the settings
               </button>
             </div>
           </div>
 
           <div style={{ background: "var(--surface)", border: "1px solid var(--border)", padding: "24px" }}>
             {cleaningMode === "automated" ? (
-              <div>
-                <div style={{ marginBottom: "20px" }}>
-                  <h3 style={{ fontSize: "16px", fontWeight: 700, margin: "0 0 6px", color: "var(--text)" }}>
-                    Smart 1-Click Automated Sanitization
-                  </h3>
-                  <p style={{ fontSize: "13px", color: "var(--muted)", margin: 0 }}>
-                    Automatically detects dtypes, protects primary key IDs (`customer_id`, `uuid`), imputes numeric missing values via skewed median / mean heuristics, trims strings, and caps Z-score outliers.
-                  </p>
-                </div>
-
-                <div style={{ display: "flex", gap: "10px" }}>
-                  <button
-                    className="primary-button"
-                    onClick={() => handleExecuteCleaning(false, "auto")}
-                    disabled={cleaningInProgress}
-                    style={{ fontSize: "13px", padding: "10px 20px", display: "inline-flex", alignItems: "center", gap: "8px" }}
-                  >
-                    {cleaningInProgress && activeCleaningAction === "auto" ? (
-                      <>
-                        <RefreshCw size={16} className="animate-spin" />
-                        <span>Cleaning Pipeline Running...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles size={16} />
-                        <span>Run Smart Auto-Clean</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
+              <EasyClean
+                profile={datasetProfile}
+                loading={loadingProfile && !datasetProfile}
+                busy={cleaningInProgress}
+                activeAction={activeCleaningAction}
+                result={lastRun}
+                hasBackup={!!datasetProfile?.has_raw_backup || !!lastRun?.applied}
+                restoring={restoring}
+                datasetId={selectedDatasetId}
+                onFix={() => handleExecuteCleaning(false, "auto")}
+                onPreview={() => handleExecuteCleaning(true, "preview")}
+                onUndo={handleRestoreOriginal}
+                onDetails={() => setShowChangesModal(true)}
+                onDownload={() => handleExport("csv")}
+                onNavigate={navigate}
+              />
             ) : (
               <div>
                 {/* Stepper Navigation Bar */}
@@ -906,7 +866,7 @@ export default function DataStudio() {
                     onClick={() => setActiveStep("overview")}
                   >
                     <Table size={15} />
-                    <span>1. Dataset Overview &amp; Matrix</span>
+                    <span>1. Your columns</span>
                   </button>
                   <button
                     type="button"
@@ -914,7 +874,7 @@ export default function DataStudio() {
                     onClick={() => setActiveStep("global")}
                   >
                     <Sliders size={15} />
-                    <span>2. Global Rules</span>
+                    <span>2. Rules for everything</span>
                   </button>
                   <button
                     type="button"
@@ -922,7 +882,7 @@ export default function DataStudio() {
                     onClick={() => setActiveStep("inspector")}
                   >
                     <Key size={15} />
-                    <span>3. Column Inspector &amp; Overrides</span>
+                    <span>3. Rules for one column</span>
                     {Object.keys(customConfig.column_rules || {}).length > 0 && (
                       <span className="mono" style={{ fontSize: "10px", background: "var(--text)", color: "#fff", padding: "1px 6px", borderRadius: "10px" }}>
                         {Object.keys(customConfig.column_rules).length}
@@ -935,7 +895,7 @@ export default function DataStudio() {
                     onClick={() => setActiveStep("validation")}
                   >
                     <ShieldCheck size={15} />
-                    <span>4. Validation &amp; Preview</span>
+                    <span>4. Check and preview</span>
                   </button>
                 </div>
 
@@ -943,17 +903,17 @@ export default function DataStudio() {
                 {activeStep === "overview" && (
                   <div>
                     <h4 style={{ margin: "0 0 12px", fontSize: "14px", color: "var(--text)" }}>
-                      Column Missingness &amp; Role Summary Grid
+                      Your columns, and how many blanks each one has
                     </h4>
 
                     <div className="profile-table" style={{ maxHeight: "380px", overflowY: "auto" }}>
                       <div className="profile-row header" style={{ gridTemplateColumns: "180px 110px 140px 120px 1fr 110px" }}>
-                        <span>Column Name</span>
-                        <span>Role</span>
-                        <span>Missing %</span>
-                        <span>Unique Values</span>
-                        <span>Active Rule Summary</span>
-                        <span>Action</span>
+                        <span>Column</span>
+                        <span>Type</span>
+                        <span>Blanks</span>
+                        <span>Different values</span>
+                        <span>Rule used</span>
+                        <span>Change</span>
                       </div>
 
                       {effectiveColumns.map((col) => {
@@ -976,7 +936,7 @@ export default function DataStudio() {
                             </span>
                             <span className="mono" style={{ fontSize: "11px" }}>{col.unique_count || "-"} ({col.unique_pct || "-"}%)</span>
                             <span style={{ fontSize: "11px", color: hasOverride ? "var(--warning)" : "var(--muted)", fontWeight: hasOverride ? 700 : 400 }}>
-                              {hasOverride ? "⚠ Override Active" : "Global Rule"}
+                              {hasOverride ? "⚠ Special rule set" : "Same as everything else"}
                             </span>
                             <span>
                               <button
@@ -997,7 +957,7 @@ export default function DataStudio() {
 
                       {effectiveColumns.length === 0 && (
                         <div style={{ padding: "24px", textAlign: "center", color: "var(--muted)" }}>
-                          No columns detected in active dataset. Please select a valid dataset.
+                          No columns found in this file. Please pick another file.
                         </div>
                       )}
                     </div>
@@ -1010,11 +970,11 @@ export default function DataStudio() {
                     {/* Numerical Data Handling Card */}
                     <div style={{ background: "var(--surface-alt)", padding: "16px", border: "1px solid var(--border)" }}>
                       <span className="eyebrow" style={{ color: "var(--text)", fontWeight: 700, display: "block", marginBottom: "8px" }}>
-                        📊 NUMERICAL DATA HANDLING
+                        📊 NUMBERS
                       </span>
 
                       <label style={{ fontSize: "12px", fontWeight: 600, color: "var(--text)", display: "block", marginBottom: "4px" }}>
-                        Missing Value Strategy (Numeric)
+                        If a number is blank, we will:
                       </label>
                       <select
                         className="studio-select"
@@ -1027,14 +987,14 @@ export default function DataStudio() {
                         }
                         style={{ width: "100%", marginBottom: "8px" }}
                       >
-                        <option value="none">No Action (Keep nulls)</option>
-                        <option value="median">Median (Robust to outliers)</option>
-                        <option value="mean">Mean (Average)</option>
-                        <option value="constant">Constant Value</option>
-                        <option value="forward_fill">Forward Fill (Time series)</option>
-                        <option value="backward_fill">Backward Fill</option>
-                        <option value="interpolate">Linear Interpolation</option>
-                        <option value="drop_rows">Drop Rows with Nulls</option>
+                        <option value="none">Leave it blank</option>
+                        <option value="median">Use the typical value (median)</option>
+                        <option value="mean">Use the average</option>
+                        <option value="constant">Use a fixed value</option>
+                        <option value="forward_fill">Copy the value from the row above</option>
+                        <option value="backward_fill">Copy the value from the row below</option>
+                        <option value="interpolate">Estimate it from the rows around it</option>
+                        <option value="drop_rows">Remove the whole row</option>
                       </select>
 
                       <div style={{ fontSize: "11px", color: "var(--muted)", fontStyle: "italic", marginBottom: "12px", padding: "6px", background: "var(--surface)", border: "1px solid var(--border)" }}>
@@ -1045,11 +1005,11 @@ export default function DataStudio() {
                     {/* Outlier Remediation Card (Separated!) */}
                     <div style={{ background: "var(--surface-alt)", padding: "16px", border: "1px solid var(--border)" }}>
                       <span className="eyebrow" style={{ color: "var(--text)", fontWeight: 700, display: "block", marginBottom: "8px" }}>
-                        🎯 OUTLIER REMEDIATION
+                        🎯 VERY HIGH OR VERY LOW NUMBERS
                       </span>
 
                       <label style={{ fontSize: "12px", fontWeight: 600, color: "var(--text)", display: "block", marginBottom: "4px" }}>
-                        Detection Method
+                        How to spot them
                       </label>
                       <select
                         className="studio-select"
@@ -1062,15 +1022,15 @@ export default function DataStudio() {
                         }
                         style={{ width: "100%", marginBottom: "8px" }}
                       >
-                        <option value="none">None (Disabled)</option>
-                        <option value="iqr">IQR Range (Interquartile)</option>
-                        <option value="z_score">Z-Score (Standard deviation)</option>
-                        <option value="modified_z_score">Modified Z-Score (MAD)</option>
+                        <option value="none">Do not look for them</option>
+                        <option value="iqr">Standard range check (recommended)</option>
+                        <option value="z_score">Far from the average</option>
+                        <option value="modified_z_score">Far from the typical value (steadier)</option>
                       </select>
 
                       {customConfig.outliers.detection_method === "iqr" && (
                         <div style={{ marginBottom: "8px" }}>
-                          <label style={{ fontSize: "11px", color: "var(--muted)", display: "block" }}>IQR Multiplier (e.g. 1.5):</label>
+                          <label style={{ fontSize: "11px", color: "var(--muted)", display: "block" }}>How strict (1.5 is standard, higher is more relaxed):</label>
                           <input
                             type="number"
                             step="0.1"
@@ -1087,7 +1047,7 @@ export default function DataStudio() {
                       )}
 
                       <label style={{ fontSize: "12px", fontWeight: 600, color: "var(--text)", display: "block", marginBottom: "4px" }}>
-                        Treatment Method
+                        What to do with them
                       </label>
                       <select
                         className="studio-select"
@@ -1101,22 +1061,22 @@ export default function DataStudio() {
                         style={{ width: "100%" }}
                       >
                         <option value="none">None</option>
-                        <option value="cap">Cap (Winsorize)</option>
-                        <option value="remove_rows">Remove Outlier Rows</option>
-                        <option value="replace_median">Replace with Median</option>
-                        <option value="replace_mean">Replace with Mean</option>
-                        <option value="flag_only">Flag Column Only</option>
+                        <option value="cap">Pull them back to the edge of the normal range</option>
+                        <option value="remove_rows">Remove those rows</option>
+                        <option value="replace_median">Replace with the typical value</option>
+                        <option value="replace_mean">Replace with the average</option>
+                        <option value="flag_only">Keep them, but mark them in a new column</option>
                       </select>
                     </div>
 
                     {/* Categorical Data & Encoders Card */}
                     <div style={{ background: "var(--surface-alt)", padding: "16px", border: "1px solid var(--border)" }}>
                       <span className="eyebrow" style={{ color: "var(--text)", fontWeight: 700, display: "block", marginBottom: "8px" }}>
-                        🏷️ CATEGORICAL &amp; ENCODERS
+                        🏷️ TEXT AND CATEGORIES
                       </span>
 
                       <label style={{ fontSize: "12px", fontWeight: 600, color: "var(--text)", display: "block", marginBottom: "4px" }}>
-                        Categorical Encoding
+                        Turn text into numbers (only needed for predictions)
                       </label>
                       <select
                         className="studio-select"
@@ -1129,10 +1089,10 @@ export default function DataStudio() {
                         }
                         style={{ width: "100%", marginBottom: "8px" }}
                       >
-                        <option value="none">None (Keep raw strings)</option>
-                        <option value="one_hot">One-Hot Encoding (Nominal low-cardinality)</option>
-                        <option value="ordinal">Ordinal / Label Encoding (Integer codes)</option>
-                        <option value="frequency">Frequency Encoding (Relative ratio)</option>
+                        <option value="none">No, keep it as text</option>
+                        <option value="one_hot">One yes/no column per category</option>
+                        <option value="ordinal">Number each category (1, 2, 3...)</option>
+                        <option value="frequency">Replace each category by how common it is</option>
                       </select>
 
                       <div style={{ display: "flex", gap: "10px", marginTop: "8px" }}>
@@ -1147,7 +1107,7 @@ export default function DataStudio() {
                               }))
                             }
                           />
-                          Trim Whitespace
+                          Remove extra spaces
                         </label>
                         <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11px", color: "var(--text)", cursor: "pointer" }}>
                           <input
@@ -1160,7 +1120,7 @@ export default function DataStudio() {
                               }))
                             }
                           />
-                          Lowercase Text
+                          Make all text lowercase
                         </label>
                       </div>
                     </div>
@@ -1173,11 +1133,11 @@ export default function DataStudio() {
                     {/* Column Selector & Inspector Metrics */}
                     <div style={{ background: "var(--surface-alt)", padding: "16px", border: "1px solid var(--border)" }}>
                       <span className="eyebrow" style={{ color: "var(--text)", fontWeight: 700, display: "block", marginBottom: "8px" }}>
-                        🔍 COLUMN INSPECTOR
+                        🔍 LOOK AT ONE COLUMN
                       </span>
 
                       <label style={{ fontSize: "12px", color: "var(--text)", display: "block", marginBottom: "4px" }}>
-                        Select Column to Inspect / Override:
+                        Pick a column:
                       </label>
                       <select
                         className="studio-select"
@@ -1185,7 +1145,7 @@ export default function DataStudio() {
                         onChange={(e) => setSelectedColRule(e.target.value)}
                         style={{ width: "100%", marginBottom: "12px" }}
                       >
-                        <option value="">-- Choose Column --</option>
+                        <option value="">-- Pick a column --</option>
                         {effectiveColumns.map((c) => (
                           <option key={c.name} value={c.name}>
                             {c.name} ({c.detected_role || "continuous"})
@@ -1198,9 +1158,9 @@ export default function DataStudio() {
                           <h4 style={{ margin: "0 0 8px", fontSize: "14px", color: "var(--text)" }}>{selectedColObj.name}</h4>
                           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", fontSize: "11px", color: "var(--muted)", marginBottom: "8px" }}>
                             <div>Role: <strong style={{ color: "var(--text)" }}>{selectedColObj.detected_role || "continuous"}</strong></div>
-                            <div>Dtype: <strong style={{ color: "var(--text)" }}>{selectedColObj.data_type || "object"}</strong></div>
-                            <div>Missing: <strong style={{ color: "var(--text)" }}>{selectedColObj.missing_pct || 0}% ({selectedColObj.missing_count || 0})</strong></div>
-                            <div>Unique: <strong style={{ color: "var(--text)" }}>{selectedColObj.unique_count || "-"} ({selectedColObj.unique_pct || "-"}%)</strong></div>
+                            <div>Type: <strong style={{ color: "var(--text)" }}>{selectedColObj.data_type || "object"}</strong></div>
+                            <div>Blanks: <strong style={{ color: "var(--text)" }}>{selectedColObj.missing_pct || 0}% ({selectedColObj.missing_count || 0})</strong></div>
+                            <div>Different values: <strong style={{ color: "var(--text)" }}>{selectedColObj.unique_count || "-"} ({selectedColObj.unique_pct || "-"}%)</strong></div>
                             {selectedColObj.mean !== undefined && (
                               <>
                                 <div>Mean: <strong style={{ color: "var(--text)" }}>{selectedColObj.mean}</strong></div>
@@ -1216,7 +1176,7 @@ export default function DataStudio() {
                         </div>
                       ) : (
                         <div style={{ padding: "16px", color: "var(--muted)", fontSize: "12px", textAlign: "center" }}>
-                          Select a column from the dropdown above to view metrics and configure overrides.
+                          Pick a column above to see its details and set a special rule for it.
                         </div>
                       )}
                     </div>
@@ -1225,33 +1185,33 @@ export default function DataStudio() {
                     <div style={{ background: "var(--surface-alt)", padding: "16px", border: "1px solid var(--border)" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
                         <span className="eyebrow" style={{ color: "var(--text)", fontWeight: 700, margin: 0 }}>
-                          ⚙️ COLUMN OVERRIDE RULES
+                          ⚙️ SPECIAL RULES FOR THIS COLUMN
                         </span>
                         {customConfig.column_rules?.[selectedColRule] && (
                           <span style={{ fontSize: "10px", color: "var(--warning)", fontWeight: 700 }}>
-                            ⚠ Override Active
+                            ⚠ Special rule set
                           </span>
                         )}
                       </div>
 
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginBottom: "12px" }}>
                         <div>
-                          <label style={{ fontSize: "11px", color: "var(--text)", display: "block" }}>Missing Strategy:</label>
+                          <label style={{ fontSize: "11px", color: "var(--text)", display: "block" }}>If blank:</label>
                           <select
                             className="studio-select"
                             value={colRuleMissing}
                             onChange={(e) => setColRuleMissing(e.target.value)}
                             style={{ width: "100%" }}
                           >
-                            <option value="median">Median</option>
-                            <option value="mean">Mean</option>
-                            <option value="mode">Mode</option>
-                            <option value="constant">Constant</option>
-                            <option value="drop_rows">Drop Rows</option>
+                            <option value="median">Typical value (median)</option>
+                            <option value="mean">Average</option>
+                            <option value="mode">Most common value</option>
+                            <option value="constant">Fixed value</option>
+                            <option value="drop_rows">Remove the row</option>
                           </select>
                         </div>
                         <div>
-                          <label style={{ fontSize: "11px", color: "var(--text)", display: "block" }}>Transformation:</label>
+                          <label style={{ fontSize: "11px", color: "var(--text)", display: "block" }}>Rescale:</label>
                           <select
                             className="studio-select"
                             value={colRuleTrans}
@@ -1259,10 +1219,10 @@ export default function DataStudio() {
                             style={{ width: "100%" }}
                           >
                             <option value="none">None</option>
-                            <option value="log1p">Log Transform (x+1)</option>
-                            <option value="standard">Standard Scaling</option>
-                            <option value="minmax">Min-Max Scaling</option>
-                            <option value="robust">Robust Scaling</option>
+                            <option value="log1p">Compress very large numbers (log)</option>
+                            <option value="standard">Common scale (standard)</option>
+                            <option value="minmax">Scale to 0 to 1</option>
+                            <option value="robust">Common scale, ignoring extremes</option>
                           </select>
                         </div>
                       </div>
@@ -1299,7 +1259,7 @@ export default function DataStudio() {
                 {activeStep === "validation" && (
                   <div>
                     <h4 style={{ margin: "0 0 12px", fontSize: "14px", color: "var(--text)" }}>
-                      Rule Safety Validation &amp; Execution
+                      Safety check
                     </h4>
 
                     <div className="validation-alert-box warning" style={{ marginBottom: "16px" }}>
@@ -1307,7 +1267,7 @@ export default function DataStudio() {
                         <ShieldCheck size={16} /> Rule Validation Checks Passed
                       </div>
                       <div style={{ fontSize: "11px" }}>
-                        Pipeline verified: Zero unsafe operations detected (e.g. no Log transforms on values &le; 0).
+                        Checked: none of your settings can damage the data (for example, no log transform on zero or negative numbers).
                       </div>
                     </div>
                   </div>
@@ -1334,12 +1294,12 @@ export default function DataStudio() {
                     {cleaningInProgress && activeCleaningAction === "preview" ? (
                       <>
                         <RefreshCw size={15} className="animate-spin" />
-                        <span>Generating Dry-Run Preview...</span>
+                        <span>Working it out...</span>
                       </>
                     ) : (
                       <>
                         <Eye size={15} />
-                        <span>Dry-Run Preview</span>
+                        <span>Preview changes</span>
                       </>
                     )}
                   </button>
@@ -1353,12 +1313,12 @@ export default function DataStudio() {
                     {cleaningInProgress && activeCleaningAction === "save" ? (
                       <>
                         <RefreshCw size={15} className="animate-spin" />
-                        <span>Applying &amp; Saving Dataset...</span>
+                        <span>Applying...</span>
                       </>
                     ) : (
                       <>
                         <CheckCircle size={15} />
-                        <span>Apply &amp; Save</span>
+                        <span>Apply to my data</span>
                       </>
                     )}
                   </button>
@@ -1374,12 +1334,12 @@ export default function DataStudio() {
         <section className="analysis-section" style={{ margin: "0 0 28px" }}>
           <div className="section-heading" style={{ marginBottom: "14px", display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: "10px" }}>
             <div>
-              <p className="eyebrow">PREVIEW GRID</p>
-              <h2>Cleaned Data Samples (First {previewData.length} Rows)</h2>
+              <p className="eyebrow">A LOOK AT YOUR DATA</p>
+              <h2>Your data (first {previewData.length} rows)</h2>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
               <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 500 }}>
-                {previewColumns.length} Columns • {previewData.length} Records
+                {previewColumns.length} columns • {previewData.length} rows shown
               </span>
               {cleaningReport && (
                 <button
@@ -1389,7 +1349,7 @@ export default function DataStudio() {
                   style={{ fontSize: "12px", padding: "6px 14px", display: "inline-flex", alignItems: "center", gap: "6px" }}
                 >
                   <SlidersHorizontal size={14} />
-                  View 6-Tab Changes Modal
+                  See what changed
                 </button>
               )}
             </div>
@@ -1459,28 +1419,28 @@ export default function DataStudio() {
         <section className="analysis-section" style={{ margin: 0 }}>
           <div className="section-heading" style={{ marginBottom: "14px" }}>
             <div>
-              <p className="eyebrow">EXPORT</p>
-              <h2>Download Cleaned Dataset</h2>
+              <p className="eyebrow">DOWNLOAD</p>
+              <h2>Download your cleaned data</h2>
             </div>
           </div>
 
           <div style={{ background: "var(--surface)", border: "1px solid var(--border)", padding: "20px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "16px" }}>
             <div>
-              <h4 style={{ margin: "0 0 4px", fontSize: "14px", color: "var(--text)" }}>Direct Memory-Stream Export</h4>
-              <p style={{ margin: 0, fontSize: "12px", color: "var(--muted)" }}>Streams directly from memory via FastAPI StreamingResponse.</p>
+              <h4 style={{ margin: "0 0 4px", fontSize: "14px", color: "var(--text)" }}>Get a copy of your file</h4>
+              <p style={{ margin: 0, fontSize: "12px", color: "var(--muted)" }}>Pick a format. Excel files open in Excel or Google Sheets.</p>
             </div>
             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
               <button className="secondary-button" onClick={() => handleExport("csv")} disabled={exporting} style={{ fontSize: "12px", padding: "7px 14px", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                <Download size={13} /> CSV (.csv)
+                <Download size={13} /> CSV (plain spreadsheet)
               </button>
               <button className="secondary-button" onClick={() => handleExport("xlsx")} disabled={exporting} style={{ fontSize: "12px", padding: "7px 14px", display: "inline-flex", alignItems: "center", gap: "6px" }}>
                 <FileSpreadsheet size={13} /> Excel (.xlsx)
               </button>
               <button className="secondary-button" onClick={() => handleExport("parquet")} disabled={exporting} style={{ fontSize: "12px", padding: "7px 14px", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                <Database size={13} /> Parquet (.parquet)
+                <Database size={13} /> Parquet (for developers)
               </button>
               <button className="secondary-button" onClick={() => handleExport("json")} disabled={exporting} style={{ fontSize: "12px", padding: "7px 14px", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                <Layers size={13} /> JSON (.json)
+                <Layers size={13} /> JSON (for developers)
               </button>
             </div>
           </div>
@@ -1498,7 +1458,7 @@ export default function DataStudio() {
                 <SlidersHorizontal size={18} style={{ color: "var(--text)" }} />
                 <div>
                   <h3 style={{ margin: 0, fontSize: "16px", fontWeight: 700, color: "var(--text)" }}>
-                    Data Sanitization &amp; Transformation Diff
+                    What changed in your data
                   </h3>
                   <span className="mono" style={{ fontSize: "11px", color: "var(--muted)" }}>
                     MODE: {cleaningReport.mode?.toUpperCase()}
@@ -1514,18 +1474,18 @@ export default function DataStudio() {
             <div className="modal-tab-bar">
               <button className={`modal-tab-btn ${modalTab === "summary" ? "active" : ""}`} onClick={() => setModalTab("summary")}>Summary</button>
               <button className={`modal-tab-btn ${modalTab === "changed_values" ? "active" : ""}`} onClick={() => setModalTab("changed_values")}>
-                Changed Values ({cleaningReport.changed_values?.length || 0})
+                Changed values ({cleaningReport.changed_values?.length || 0})
               </button>
               <button className={`modal-tab-btn ${modalTab === "removed_rows" ? "active" : ""}`} onClick={() => setModalTab("removed_rows")}>
-                Removed Rows ({cleaningReport.rows_removed || 0})
+                Removed rows ({cleaningReport.rows_removed || 0})
               </button>
               <button className={`modal-tab-btn ${modalTab === "changed_columns" ? "active" : ""}`} onClick={() => setModalTab("changed_columns")}>
-                Changed Columns ({cleaningReport.changed_columns_info?.length || 0})
+                Changed columns ({cleaningReport.changed_columns_info?.length || 0})
               </button>
               <button className={`modal-tab-btn ${modalTab === "encoding" ? "active" : ""}`} onClick={() => setModalTab("encoding")}>
-                Encoding ({cleaningReport.encoding_info?.length || 0})
+                Text to numbers ({cleaningReport.encoding_info?.length || 0})
               </button>
-              <button className={`modal-tab-btn ${modalTab === "audit_log" ? "active" : ""}`} onClick={() => setModalTab("audit_log")}>Audit Log</button>
+              <button className={`modal-tab-btn ${modalTab === "audit_log" ? "active" : ""}`} onClick={() => setModalTab("audit_log")}>Step-by-step log</button>
             </div>
 
             <div className="modal-dialog-body">
@@ -1534,19 +1494,19 @@ export default function DataStudio() {
                 <div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px", marginBottom: "20px" }}>
                     <div style={{ background: "var(--surface-alt)", padding: "12px 16px", border: "1px solid var(--border)" }}>
-                      <span className="eyebrow" style={{ display: "block", marginBottom: "4px" }}>HEALTH GAIN</span>
-                      <span style={{ fontSize: "20px", fontWeight: 800, color: "var(--success)" }}>+{cleaningReport.quality_gain || 0}%</span>
+                      <span className="eyebrow" style={{ display: "block", marginBottom: "4px" }}>ROWS REMOVED</span>
+                      <span style={{ fontSize: "20px", fontWeight: 800, color: "var(--success)" }}>{cleaningReport.rows_removed || 0}</span>
                     </div>
                     <div style={{ background: "var(--surface-alt)", padding: "12px 16px", border: "1px solid var(--border)" }}>
-                      <span className="eyebrow" style={{ display: "block", marginBottom: "4px" }}>MISSING RESOLVED</span>
+                      <span className="eyebrow" style={{ display: "block", marginBottom: "4px" }}>BLANKS FILLED</span>
                       <span style={{ fontSize: "20px", fontWeight: 800, color: "var(--text)" }}>{cleaningReport.missing_values_resolved || 0}</span>
                     </div>
                     <div style={{ background: "var(--surface-alt)", padding: "12px 16px", border: "1px solid var(--border)" }}>
-                      <span className="eyebrow" style={{ display: "block", marginBottom: "4px" }}>DUPLICATES REMOVED</span>
+                      <span className="eyebrow" style={{ display: "block", marginBottom: "4px" }}>REPEATED ROWS REMOVED</span>
                       <span style={{ fontSize: "20px", fontWeight: 800, color: "var(--text)" }}>{cleaningReport.duplicates_removed || 0}</span>
                     </div>
                     <div style={{ background: "var(--surface-alt)", padding: "12px 16px", border: "1px solid var(--border)" }}>
-                      <span className="eyebrow" style={{ display: "block", marginBottom: "4px" }}>OUTLIERS TREATED</span>
+                      <span className="eyebrow" style={{ display: "block", marginBottom: "4px" }}>EXTREME NUMBERS REINED IN</span>
                       <span style={{ fontSize: "20px", fontWeight: 800, color: "var(--text)" }}>{cleaningReport.outliers_treated || 0}</span>
                     </div>
                   </div>
@@ -1583,7 +1543,7 @@ export default function DataStudio() {
               {/* TAB 3: REMOVED ROWS */}
               {modalTab === "removed_rows" && (
                 <div style={{ padding: "12px" }}>
-                  <h4 style={{ margin: "0 0 8px", fontSize: "13px" }}>Sample of Dropped Duplicate / Outlier Rows</h4>
+                  <h4 style={{ margin: "0 0 8px", fontSize: "13px" }}>Examples of rows that were removed</h4>
                   <pre className="mono" style={{ fontSize: "11px", background: "var(--surface-alt)", padding: "12px", overflowX: "auto" }}>
                     {JSON.stringify(cleaningReport.removed_rows_sample || [], null, 2)}
                   </pre>
@@ -1593,7 +1553,7 @@ export default function DataStudio() {
               {/* TAB 4: CHANGED COLUMNS */}
               {modalTab === "changed_columns" && (
                 <div style={{ padding: "12px" }}>
-                  <h4 style={{ margin: "0 0 8px", fontSize: "13px" }}>Extracted or Dropped Column Details</h4>
+                  <h4 style={{ margin: "0 0 8px", fontSize: "13px" }}>Columns that were added or removed</h4>
                   <pre className="mono" style={{ fontSize: "11px", background: "var(--surface-alt)", padding: "12px", overflowX: "auto" }}>
                     {JSON.stringify(cleaningReport.changed_columns_info || [], null, 2)}
                   </pre>
@@ -1603,7 +1563,7 @@ export default function DataStudio() {
               {/* TAB 5: ENCODING */}
               {modalTab === "encoding" && (
                 <div style={{ padding: "12px" }}>
-                  <h4 style={{ margin: "0 0 8px", fontSize: "13px" }}>Applied Feature Encoders</h4>
+                  <h4 style={{ margin: "0 0 8px", fontSize: "13px" }}>Text-to-number conversions</h4>
                   <pre className="mono" style={{ fontSize: "11px", background: "var(--surface-alt)", padding: "12px", overflowX: "auto" }}>
                     {JSON.stringify(cleaningReport.encoding_info || [], null, 2)}
                   </pre>

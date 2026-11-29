@@ -31,6 +31,7 @@ import {
 } from "../services/api";
 import TargetSelectDropdown from "../components/TargetSelectDropdown";
 import SEOHead from "../components/SEOHead";
+import PredictSummary from "../components/PredictSummary";
 
 const MODEL_DESCRIPTIONS = {
   "AutoML Pipeline": {
@@ -532,28 +533,28 @@ function MlStudio() {
       <section className="ml-header">
         <div>
           <div className="ml-eyebrow-row">
-            <span className="eyebrow">AUTOMATED MACHINE LEARNING</span>
+            <span className="eyebrow">PREDICT</span>
             <button
               type="button"
               className="info-icon-btn"
-              title="What is AutoML?"
+              title="How does this work?"
               onClick={() => openInfoModal("AutoML Pipeline")}
             >
               <Info size={14} />
-              <span>What is AutoML?</span>
+              <span>How does this work?</span>
             </button>
           </div>
-          <h1>ML Studio & AutoML.</h1>
+          <h1>Predict an outcome.</h1>
           <p className="intro">
-            Automated feature intelligence, leakage prevention, stratified cross-validation,
-            and real-time prediction deployment for classification and regression.
+            Pick something you want to predict, like which customers might leave or how much an order will be worth.
+            We learn from your past data, show what matters most, and let you try it on a new case.
           </p>
         </div>
 
         {/* Dataset Selector & Data Cleaning Controls */}
         <div className="dataset-selector-wrapper" style={{ display: "flex", gap: "10px", alignItems: "flex-end", flexWrap: "wrap" }}>
           <div>
-            <label className="eyebrow">ACTIVE DATASET</label>
+            <label className="eyebrow">YOUR FILE</label>
             <div className="dataset-select-box">
               <Database size={16} />
               <select
@@ -597,7 +598,7 @@ function MlStudio() {
               <Sparkles size={20} />
             </div>
             <div className="ml-intelligence-text">
-              <h4>AutoML Target Intelligence</h4>
+              <h4>A good place to start</h4>
               <p>{recommendationBanner}</p>
             </div>
           </div>
@@ -621,8 +622,8 @@ function MlStudio() {
       <section className="ml-config-section">
         <div className="section-heading">
           <div>
-            <p className="eyebrow">CONFIGURATION</p>
-            <h2>Select Target Variable</h2>
+            <p className="eyebrow">STEP 1</p>
+            <h2>What do you want to predict?</h2>
           </div>
           <Layers size={22} />
         </div>
@@ -630,9 +631,9 @@ function MlStudio() {
         <div className="target-selection-grid">
           <div className="target-select-card">
             <div className="target-select-label-row">
-              <label className="eyebrow">PREDICTIVE TARGET (Y)</label>
+              <label className="eyebrow">PICK ONE</label>
               <span className="target-select-helper-text">
-                Choose outcome category or metric to forecast
+                For example: will a customer leave, or how much is an order worth?
               </span>
             </div>
 
@@ -647,17 +648,17 @@ function MlStudio() {
               <>
                 <div className="target-meta-box">
                   <div>
-                    <span className="eyebrow">TASK TYPE</span>
+                    <span className="eyebrow">KIND OF PREDICTION</span>
                     <strong className={`task-badge ${targetInfo.suggested_task || "classification"}`}>
                       {(targetInfo.suggested_task || "classification").toUpperCase()}
                     </strong>
                   </div>
                   <div>
-                    <span className="eyebrow">UNIQUE VALUES</span>
+                    <span className="eyebrow">DIFFERENT ANSWERS</span>
                     <strong>{targetInfo.unique_count?.toLocaleString() ?? "—"}</strong>
                   </div>
                   <div>
-                    <span className="eyebrow">DATA TYPE</span>
+                    <span className="eyebrow">KIND OF VALUE</span>
                     <code>{targetInfo.data_type || "unknown"}</code>
                   </div>
                 </div>
@@ -665,7 +666,7 @@ function MlStudio() {
                 {/* Target Quality Breakdown Card */}
                 <div className="target-quality-card">
                   <div className="target-quality-header">
-                    <span className="eyebrow">TARGET QUALITY ASSESSMENT</span>
+                    <span className="eyebrow">IS THIS A GOOD THING TO PREDICT?</span>
                     <span className={`quality-verdict-badge ${targetInfo.status || "recommended"}`}>
                       {targetInfo.quality_verdict || "Evaluated"}
                     </span>
@@ -682,7 +683,7 @@ function MlStudio() {
                   {/* Class Distribution Breakdown */}
                   {targetInfo.class_distribution && targetInfo.class_distribution.length > 0 && (
                     <div className="target-distribution-preview">
-                      <span className="eyebrow">CLASS DISTRIBUTION</span>
+                      <span className="eyebrow">HOW OFTEN EACH ANSWER OCCURS</span>
                       {targetInfo.class_distribution.map((cd) => (
                         <div className="dist-bar-item" key={cd.class_name}>
                           <span className="dist-bar-label" title={cd.class_name}>
@@ -728,10 +729,10 @@ function MlStudio() {
 
           <div className="automl-action-card">
             <div>
-              <h3>Train & Benchmark Models</h3>
+              <h3>Find the best way to predict it</h3>
               <p>
-                AutoML enforces zero data leakage, runs 3-fold stratified cross-validation on
-                the training set, benchmarks 4 candidate models, and isolates held-out test data.
+                We learn from your past data, try several methods, and check each one on cases it has not
+                seen. This usually takes under a minute.
               </p>
             </div>
 
@@ -741,7 +742,7 @@ function MlStudio() {
               onClick={handleTrainAutoMl}
             >
               <Play size={16} />
-              {training ? "Training & Benchmarking..." : "Train AutoML Pipeline"}
+              {training ? "Working it out..." : "Find the best way"}
             </button>
           </div>
         </div>
@@ -758,13 +759,13 @@ function MlStudio() {
           >
             <div>
               <div className="ml-eyebrow-row">
-                <span className="eyebrow">FEATURE INTELLIGENCE & LEAKAGE PREVENTION</span>
+                <span className="eyebrow">COLUMNS WE LEARN FROM</span>
                 <span className="info-icon-btn">
                   <ShieldCheck size={13} />
                   <span>Protected</span>
                 </span>
               </div>
-              <h3>Automated Feature Selection & Exclusions</h3>
+              <h3>Which columns to learn from</h3>
               <div className="feature-summary-badges">
                 <span className="feat-count-pill active">
                   <Check size={12} /> {activeFeatureCount} Features Active
@@ -867,7 +868,7 @@ function MlStudio() {
       ========================= */}
       {error && (
         <section className="sql-error-card">
-          <p className="eyebrow">AUTOML ERROR</p>
+          <p className="eyebrow">SOMETHING WENT WRONG</p>
           <p>{error}</p>
         </section>
       )}
@@ -877,6 +878,9 @@ function MlStudio() {
       ========================= */}
       {mlResult && (
         <section className="ml-results-section">
+          {/* Plain-language summary: how good is it, and what matters most */}
+          <PredictSummary result={mlResult} />
+
           {/* Champion Banner */}
           <div className="champion-banner">
             <div className="champion-badge">
@@ -884,20 +888,20 @@ function MlStudio() {
             </div>
             <div className="champion-info">
               <div className="champion-header-row">
-                <span className="eyebrow">CHAMPION MODEL</span>
+                <span className="eyebrow">BEST METHOD WE FOUND</span>
                 <button
                   type="button"
                   className="info-icon-btn dark"
                   onClick={() => openInfoModal(mlResult.best_model_name)}
                 >
                   <Info size={14} />
-                  <span>Model Info</span>
+                  <span>About this method</span>
                 </button>
               </div>
               <h2>{mlResult.best_model_name}</h2>
               <p>
-                Selected as the top performing model for predicting{" "}
-                <strong>{mlResult.target_column}</strong> with a test score of{" "}
+                The most accurate method for predicting{" "}
+                <strong>{mlResult.target_column}</strong> scored{" "}
                 <span className="score-highlight">
                   {mlResult.problem_type === "classification"
                     ? `F1: ${formatPct(mlResult.best_model_score ?? mlResult.score)}`
@@ -907,7 +911,7 @@ function MlStudio() {
 
               {mlResult.excluded_features_info && mlResult.excluded_features_info.length > 0 && (
                 <div className="excluded-features-summary-row">
-                  <span>Excluded Columns:</span>
+                  <span>Left out on purpose:</span>
                   {mlResult.excluded_features_info.map((ex) => (
                     <span className="excluded-chip" key={ex.name} title={ex.reason}>
                       {ex.name}
@@ -918,12 +922,15 @@ function MlStudio() {
             </div>
           </div>
 
+          <details className="ml-advanced">
+            <summary>For the curious: how the methods compared, and a detailed check</summary>
+
           {/* Leaderboard Table */}
           <div className="ml-card">
             <div className="section-heading">
               <div>
-                <p className="eyebrow">MODEL LEADERBOARD</p>
-                <h2>Algorithm Benchmark Comparison</h2>
+                <p className="eyebrow">ALL METHODS TRIED</p>
+                <h2>How the methods compared</h2>
               </div>
               <Activity size={22} />
             </div>
@@ -1036,8 +1043,8 @@ function MlStudio() {
             <div className="ml-card explainability-card">
               <div className="section-heading">
                 <div>
-                  <p className="eyebrow">MODEL EXPLAINABILITY & DIAGNOSTICS</p>
-                  <h2>Executive Model Decision Logic</h2>
+                  <p className="eyebrow">DETAILED CHECK</p>
+                  <h2>How reliable is it?</h2>
                 </div>
                 <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
                   <span
@@ -1150,7 +1157,7 @@ function MlStudio() {
                       border: "1px solid var(--border)",
                     }}
                   >
-                    <span className="eyebrow">MEAN ABSOLUTE % ERROR (MAPE)</span>
+                    <span className="eyebrow">TYPICAL ERROR (%)</span>
                     <strong style={{ fontSize: "18px", display: "block", marginTop: "4px" }}>
                       {mlResult.model_diagnostics.mape_pct !== null
                         ? `${mlResult.model_diagnostics.mape_pct}%`
@@ -1166,7 +1173,7 @@ function MlStudio() {
                       border: "1px solid var(--border)",
                     }}
                   >
-                    <span className="eyebrow">ERROR RESIDUAL DISTRIBUTION</span>
+                    <span className="eyebrow">TOO HIGH OR TOO LOW</span>
                     <div style={{ marginTop: "4px", fontSize: "13px" }}>
                       <span>Over: {mlResult.model_diagnostics.over_prediction_pct}%</span>
                       <span style={{ margin: "0 6px" }}>•</span>
@@ -1182,7 +1189,7 @@ function MlStudio() {
                       border: "1px solid var(--border)",
                     }}
                   >
-                    <span className="eyebrow">MAX RESIDUAL ERROR</span>
+                    <span className="eyebrow">BIGGEST MISS</span>
                     <strong style={{ fontSize: "18px", display: "block", marginTop: "4px" }}>
                       {mlResult.model_diagnostics.max_residual_error}
                     </strong>
@@ -1191,6 +1198,8 @@ function MlStudio() {
               )}
             </div>
           )}
+
+          </details>
 
           {/* ========================================================
               FEATURE ATTRIBUTION & DIRECTIONALITY
@@ -1206,12 +1215,12 @@ function MlStudio() {
               <div className="ml-card">
                 <div className="section-heading">
                   <div>
-                    <p className="eyebrow">FEATURE ATTRIBUTION & IMPACT POLARITY</p>
-                    <h2>Directional Feature Influence</h2>
+                    <p className="eyebrow">WHAT MATTERS MOST</p>
+                    <h2>What pushes the result up or down</h2>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                     <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 500 }}>
-                      {rankedFeatures.length} features ranked
+                      {rankedFeatures.length} factors ranked
                     </span>
                     <BarChart2 size={20} />
                   </div>
@@ -1321,7 +1330,7 @@ function MlStudio() {
             <div className="section-heading">
               <div>
                 <div className="ml-eyebrow-row">
-                  <p className="eyebrow">REAL-TIME INFERENCE SANDBOX</p>
+                  <p className="eyebrow">TRY IT</p>
                   <button
                     type="button"
                     className="info-icon-btn"
@@ -1340,7 +1349,7 @@ function MlStudio() {
                     <span>How it works</span>
                   </button>
                 </div>
-                <h2>Predict: {mlResult.target_column}</h2>
+                <h2>Try it on a new case: {mlResult.target_column}</h2>
               </div>
               <Zap size={24} className="predictor-icon" />
             </div>
@@ -1348,9 +1357,8 @@ function MlStudio() {
             <div className="predictor-instructions-box">
               <div className="instructions-text">
                 <p>
-                  Enter feature values below to test what outcome the champion model (
-                  <strong>{mlResult.best_model_name}</strong>) predicts for{" "}
-                  <strong>{mlResult.target_column}</strong>.
+                  Fill in the details of one case, such as a customer or an order, and we will predict{" "}
+                  <strong>{mlResult.target_column}</strong> for it.
                 </p>
               </div>
               <div className="predictor-toolbar">
@@ -1433,7 +1441,7 @@ function MlStudio() {
               onClick={handleRunPrediction}
             >
               <Zap size={16} />
-              {predicting ? "Computing Prediction..." : `Generate Prediction for ${mlResult.target_column}`}
+              {predicting ? "Working it out..." : `Predict ${mlResult.target_column}`}
             </button>
 
             {/* Prediction Result */}
@@ -1570,7 +1578,7 @@ function MlStudio() {
                 {/* Probability Distribution */}
                 {predictionResult.probabilities && (
                   <div className="class-probs-container">
-                    <span className="eyebrow">CLASS PROBABILITY DISTRIBUTION</span>
+                    <span className="eyebrow">HOW LIKELY EACH ANSWER IS</span>
                     <div className="probs-grid">
                       {Object.entries(predictionResult.probabilities).map(
                         ([cls, prob]) => {

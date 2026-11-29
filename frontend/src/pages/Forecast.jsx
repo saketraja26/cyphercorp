@@ -35,6 +35,7 @@ import {
   runScenarioForecast,
 } from "../services/api";
 import SEOHead from "../components/SEOHead";
+import SimpleForecast from "../components/SimpleForecast";
 
 // Format inline tokens without raw markdown asterisks
 function formatInlineTokens(str) {
@@ -123,7 +124,7 @@ export default function Forecast() {
     {
       role: "assistant",
       content:
-        "Welcome to the Agentic Business Forecasting Studio. Ask any hypothetical scenario or 'what-if' business question (e.g. *'If we increase marketing spend by 15% next quarter, how will it impact baseline revenue?'*) to run dual-inference simulations.",
+        "Ask a 'what if' question about your numbers, for example *'What if I raise prices by 10% next month?'* I will show your normal forecast next to the what-if.",
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     },
   ]);
@@ -137,6 +138,7 @@ export default function Forecast() {
   const [hoveredBar, setHoveredBar] = useState(null);
   const [exporting, setExporting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [canForecast, setCanForecast] = useState(true); // false when the file has no dates to forecast over
 
   const togglePinScenario = (scen) => {
     if (!scen) return;
@@ -314,7 +316,7 @@ export default function Forecast() {
       {
         role: "assistant",
         content:
-          "Conversational memory reset. Ask a scenario question to simulate a new what-if trajectory.",
+          "Started over. Ask a new 'what if' question whenever you are ready.",
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       },
     ]);
@@ -324,8 +326,8 @@ export default function Forecast() {
   return (
     <main className="dashboard analysis-page" style={{ paddingBottom: "40px" }}>
       <SEOHead
-        title="Agentic Time-Series Forecasting & Conversational What-If Engine"
-        description="Simulate natural language business scenarios, run dual-inference baseline vs hypothetical predictions, and generate executive analyst reports."
+        title="Forecast: what will happen next?"
+        description="See where your sales or numbers are heading, then test what-if ideas before you act on them."
         canonicalUrl="https://www.cyphercorp.in/forecast"
       />
 
@@ -341,7 +343,7 @@ export default function Forecast() {
 
           {datasets.length > 0 && (
             <div className="dataset-selector-wrapper">
-              <label className="eyebrow">ACTIVE DATASET</label>
+              <label className="eyebrow">YOUR FILE</label>
               <div className="dataset-select-box">
                 <Database size={15} />
                 <select
@@ -364,12 +366,24 @@ export default function Forecast() {
         </div>
 
         <div className="analysis-header-main">
-          <p className="eyebrow">EXECUTIVE BUSINESS INTELLIGENCE</p>
-          <h1 className="analysis-title">Conversational "What-If" Forecasting</h1>
+          <p className="eyebrow">LOOK AHEAD</p>
+          <h1 className="analysis-title">What will happen next?</h1>
           <p className="analysis-intro">
-            Simulate hypothetical business conditions and decision trade-offs in natural language. Powered by deterministic multivariate regression models with an AI business analyst narrative layer.
+            See where your numbers are heading, then test "what if" ideas before you act. No spreadsheet formulas needed.
           </p>
         </div>
+      </section>
+
+      <SimpleForecast datasetId={selectedDatasetId} onChecked={setCanForecast} />
+
+      <div hidden={!canForecast}>
+      <section className="sf-whatif-intro">
+        <p className="eyebrow">TRY A "WHAT IF"</p>
+        <h2>Test an idea before you act on it</h2>
+        <p>
+          Ask in plain English, for example "What if I raise prices by 10%?" or "What if sales drop 15% next month?". We show your
+          normal forecast next to the what-if, so you can see the difference.
+        </p>
       </section>
 
       {/* =====================================================================
@@ -426,14 +440,14 @@ export default function Forecast() {
                 <Bot size={16} />
               </div>
               <div>
-                <p className="eyebrow" style={{ margin: 0, fontSize: "10px" }}>AI BUSINESS ANALYST</p>
-                <strong style={{ fontSize: "13px", color: "var(--text)" }}>Decision Co-Pilot</strong>
+                <p className="eyebrow" style={{ margin: 0, fontSize: "10px" }}>ASK A WHAT-IF</p>
+                <strong style={{ fontSize: "13px", color: "var(--text)" }}>Your assistant</strong>
               </div>
             </div>
 
             <button
               onClick={handleResetChat}
-              title="Reset Conversation Memory"
+              title="Start over"
               style={{
                 background: "transparent",
                 border: "none",
@@ -568,7 +582,7 @@ export default function Forecast() {
             >
               <input
                 type="text"
-                placeholder="Ask what-if scenario (e.g. +15% marketing spend)..."
+                placeholder="What if...? (e.g. what if I raise prices by 10%)"
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
                 disabled={isAnalyzing}
@@ -623,7 +637,7 @@ export default function Forecast() {
             >
               <AlertTriangle size={18} style={{ color: "#f59e0b", flexShrink: 0 }} />
               <div>
-                <strong style={{ color: "#f59e0b" }}>Data Observation Threshold Warning:</strong>{" "}
+                <strong style={{ color: "#f59e0b" }}>Heads up:</strong>{" "}
                 {scenarioResult.observation_health.warning_message}
               </div>
             </div>
@@ -645,7 +659,7 @@ export default function Forecast() {
             >
               <div>
                 <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-                  <p className="eyebrow" style={{ margin: 0 }}>ACTIVE "WHAT-IF" SIMULATION</p>
+                  <p className="eyebrow" style={{ margin: 0 }}>YOUR WHAT-IF</p>
                   {pinnedScenarios.some((p) => p.scenario_name === scenarioResult.scenario_name) && (
                     <span style={{ fontSize: "11px", background: "rgba(168, 85, 247, 0.2)", color: "#c084fc", padding: "2px 8px", border: "1px solid rgba(168, 85, 247, 0.4)", borderRadius: "4px" }}>
                       📌 Pinned for Comparison
@@ -708,7 +722,7 @@ export default function Forecast() {
                   <TrendingUp size={18} />
                 </div>
                 <div className="summary-content">
-                  <p className="eyebrow">NET BOTTOM-LINE GAIN</p>
+                  <p className="eyebrow">DIFFERENCE FROM NORMAL</p>
                   <strong style={{ color: scenarioResult.metrics?.cumulative_delta >= 0 ? "var(--success)" : "#dc2626" }}>
                     {scenarioResult.metrics?.cumulative_delta >= 0 ? "+" : ""}
                     {Number(scenarioResult.metrics?.cumulative_delta || 0).toLocaleString()}
@@ -725,7 +739,7 @@ export default function Forecast() {
                   <Calendar size={18} />
                 </div>
                 <div className="summary-content">
-                  <p className="eyebrow">PEAK IMPACT WINDOW</p>
+                  <p className="eyebrow">BIGGEST DIFFERENCE</p>
                   <strong style={{ fontSize: "14px" }}>
                     {scenarioResult.metrics?.peak_divergence_date}
                     <small style={{ display: "block", fontSize: "11px", color: "var(--muted)", fontWeight: 400 }}>
@@ -741,12 +755,12 @@ export default function Forecast() {
                   <CheckCircle size={18} />
                 </div>
                 <div className="summary-content">
-                  <p className="eyebrow">DECISION CONFIDENCE</p>
+                  <p className="eyebrow">HOW SURE WE ARE</p>
                   <strong style={{ fontSize: "14px", color: "var(--success)" }}>
-                    95% Statistical Confidence
+                    An estimate, not a promise
                   </strong>
                   <small style={{ display: "block", fontSize: "11px", color: "var(--muted)", fontWeight: 400 }}>
-                    Low Model Variance
+                    Based on your past data. Real results will vary.
                   </small>
                 </div>
               </div>
@@ -756,9 +770,9 @@ export default function Forecast() {
                   <Activity size={18} />
                 </div>
                 <div className="summary-content">
-                  <p className="eyebrow">FORECAST HORIZON</p>
+                  <p className="eyebrow">LOOKING AHEAD</p>
                   <strong style={{ fontSize: "14px" }}>
-                    {scenarioResult.forecast_horizon || 60} Periods
+                    {scenarioResult.forecast_horizon || 60} periods ahead
                   </strong>
                   <small style={{ display: "block", fontSize: "11px", color: "var(--muted)", fontWeight: 400 }}>
                     {scenarioResult.metrics?.model_type}
@@ -774,7 +788,7 @@ export default function Forecast() {
           <section className="analysis-section" style={{ margin: 0 }}>
             <div className="section-heading" style={{ marginBottom: "14px" }}>
               <div>
-                <p className="eyebrow">VISUALIZATION 1: TRAJECTORY COMPARISON</p>
+                <p className="eyebrow">NORMAL VS YOUR WHAT-IF</p>
                 <h2>
                   {scenarioResult
                     ? `Baseline vs ${scenarioResult.scenario_name}`
@@ -871,8 +885,8 @@ export default function Forecast() {
             <section className="analysis-section" style={{ margin: 0 }}>
               <div className="section-heading" style={{ marginBottom: "14px" }}>
                 <div>
-                  <p className="eyebrow">VISUALIZATION 2: INCREMENTAL VALUE SPREAD</p>
-                  <h2>Period-by-Period Net Gain / Loss (Δ)</h2>
+                  <p className="eyebrow">THE DIFFERENCE, PERIOD BY PERIOD</p>
+                  <h2>Gain or loss compared with normal</h2>
                 </div>
                 <span className="mono" style={{ fontSize: "11px", color: "var(--muted)" }}>
                   Green = Net Gain (Upside) · Red = Net Cost (Downside)
@@ -968,7 +982,7 @@ export default function Forecast() {
                       </span>
                     )}
                   </div>
-                  <h2>Structured Business Intelligence &amp; Action Plan</h2>
+                  <h2>What this means, and what to do</h2>
                 </div>
                 <Sparkles size={22} style={{ color: "var(--muted)" }} />
               </div>
@@ -1097,8 +1111,8 @@ export default function Forecast() {
             <section className="analysis-section" style={{ margin: 0 }}>
               <div className="section-heading" style={{ marginBottom: "14px", display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: "10px" }}>
                 <div>
-                  <p className="eyebrow">HORIZON LEDGER</p>
-                  <h2>Step-by-Step Variance Ledger</h2>
+                  <p className="eyebrow">THE NUMBERS</p>
+                  <h2>Period-by-period table</h2>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                   <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 500 }}>
@@ -1191,6 +1205,7 @@ export default function Forecast() {
             </section>
           )}
         </div>
+      </div>
       </div>
     </main>
   );
