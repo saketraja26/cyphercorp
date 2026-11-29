@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import get_current_user
 from app.database.database import get_db
 from app.datasets.storage import get_dataset_or_404, load_dataset_df
+from app.ml.forecast_candidates import describe_forecast_candidates
 from app.ml.forecaster import ForecastingEngine
 from app.ml.predictor import predict_sample
 from app.ml.preprocessor import get_target_candidates
@@ -33,6 +35,37 @@ class TrainModelRequest(BaseModel):
     selected_algorithm: str | None = None
 
 
+def resolve_model_path(dataset_id: int, requested: str | None) -> Path | None:
+    """Pick the trained-model file to use for a dataset, never trusting a client-supplied path.
+
+    The file is loaded with joblib (pickle), so it must be one this server wrote for THIS dataset.
+    Only the file's name is taken from the client; it must match this dataset's naming pattern and
+    live directly inside MODELS_DIR. Anything else (absolute paths, "..", another dataset's model)
+    is ignored and we fall back to the dataset's own latest model.
+    """
+    models_dir = MODELS_DIR.resolve()
+    own_name = re.compile(rf"^(?:model_ds_{dataset_id}_[^/\\]+\.joblib|ds_{dataset_id}_model\.joblib)$")
+
+    def inside(p: Path) -> bool:
+        try:
+            return p.resolve().parent == models_dir and p.is_file()
+        except OSError:
+            return False
+
+    if requested:
+        name = Path(str(requested).replace("\\", "/")).name
+        if own_name.match(name) and inside(models_dir / name):
+            return models_dir / name
+
+    fixed = models_dir / f"ds_{dataset_id}_model.joblib"
+    if inside(fixed):
+        return fixed
+    matches = [p for p in models_dir.glob(f"model_ds_{dataset_id}_*.joblib") if inside(p)]
+    if matches:
+        return max(matches, key=lambda p: p.stat().st_mtime)
+    return None
+
+
 class PredictRequest(BaseModel):
     model_file: str
     features: dict[str, Any]
@@ -46,6 +79,8 @@ class ForecastRequest(BaseModel):
     frequency: str = "auto"
     model_type: str = "auto"  # prophet, random_forest, gradient_boosting, auto
     confidence_interval: float = 0.95
+    aggregation: str = "mean"  # "sum" to add values up per period (revenue), "mean" to average
+    resample: str | None = None  # None | "W" weekly | "MS" monthly roll-up
 
 
 
@@ -133,23 +168,9 @@ async def predict_dataset_sample(
     """Run real-time inference sample prediction using trained AutoML artifact."""
     dataset, file_path = await get_dataset_or_404(dataset_id, current_user.id, db)
 
-    model_path = None
-    if payload.model_file:
-        m_file = payload.model_file
-        model_path = Path(m_file)
-        if not model_path.is_absolute():
-            model_path = MODELS_DIR / m_file
+    model_path = resolve_model_path(dataset.id, payload.model_file)
 
-    if not model_path or not model_path.exists():
-        model_path = MODELS_DIR / f"ds_{dataset.id}_model.joblib"
-
-    if not model_path or not model_path.exists():
-        matching_files = list(MODELS_DIR.glob(f"model_ds_{dataset.id}_*.joblib"))
-        if matching_files:
-            matching_files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-            model_path = matching_files[0]
-
-    if not model_path or not model_path.exists():
+    if model_path is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"No trained model artifact found for dataset {dataset.id}. Please train models first.",
@@ -180,46 +201,10 @@ async def get_forecast_candidates(
 
     try:
         df = load_dataset_df(file_path)
-        date_candidates = []
-        numeric_targets = []
-
-        for col in df.columns:
-            # Check numeric
-            if pd.api.types.is_numeric_dtype(df[col]):
-                numeric_targets.append(col)
-                continue
-
-            # Check datetime
-            if pd.api.types.is_datetime64_any_dtype(df[col]):
-                date_candidates.append(col)
-                continue
-
-            # Check string for datetime
-            col_lower = str(col).lower()
-            if any(k in col_lower for k in ["date", "time", "year", "month", "day", "timestamp", "dt", "period"]):
-                date_candidates.append(col)
-            else:
-                sample = df[col].dropna().head(10)
-                if len(sample) > 0:
-                    try:
-                        pd.to_datetime(sample, errors="raise")
-                        date_candidates.append(col)
-                    except Exception:
-                        pass
-
-        # If no date candidates found by name/parse, include object columns with unique values
-        if not date_candidates:
-            for col in df.columns:
-                if col not in numeric_targets:
-                    date_candidates.append(col)
-
         return {
             "dataset_id": dataset.id,
             "dataset_name": dataset.name,
-            "date_columns": date_candidates,
-            "numeric_columns": numeric_targets,
-            "recommended_date": date_candidates[0] if date_candidates else None,
-            "recommended_target": numeric_targets[0] if numeric_targets else None,
+            **describe_forecast_candidates(df),
         }
     except Exception as exc:
         raise HTTPException(
@@ -257,6 +242,8 @@ async def run_dataset_forecast(
             frequency=payload.frequency,
             model_type=payload.model_type,
             confidence_interval=payload.confidence_interval,
+            aggregation=payload.aggregation,
+            resample=payload.resample,
         )
         return forecast_result
     except ValueError as val_err:

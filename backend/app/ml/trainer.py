@@ -616,6 +616,19 @@ def train_automl_pipeline(
     except Exception as fb_err:
         print(f"[AutoML Dump Notice] Could not save fallback model artifact: {fb_err}")
 
+    # Context for plain-language results: what "just guessing" would score on the same held-out rows
+    baseline_accuracy = None
+    target_mean = None
+    try:
+        y_eval = np.asarray(y_test)
+        if problem_type == "classification":
+            counts = np.bincount(y_eval.astype(int))
+            baseline_accuracy = round(float(counts.max() / counts.sum()), 4)
+        else:
+            target_mean = round(float(np.mean(y_eval)), 4)
+    except Exception:
+        pass
+
     result_summary = {
         "dataset_id": dataset_id,
         "target_column": target_column,
@@ -631,6 +644,8 @@ def train_automl_pipeline(
         "target_classes": prep["target_classes"],
         "best_model_name": best_model_name,
         "best_model_score": best_model_info["score"],
+        "baseline_accuracy": baseline_accuracy,
+        "target_mean": target_mean,
         "leaderboard": leaderboard,
         "feature_importance": feature_importance,
         "feature_attribution": feature_attribution,

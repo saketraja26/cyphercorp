@@ -286,6 +286,58 @@ def run_prophet_forecaster(
     }
 
 
+PERIOD_NAMES = {"D": "day", "W": "week", "MS": "month", "H": "hour"}
+
+
+def _rollup_complete_periods(series: pd.Series, rule: str, agg: str) -> pd.Series:
+    """Roll a dated series up to weeks ("W") or months ("MS"), dropping partial first/last periods.
+
+    A partial period (for example only 3 days of the last week) would look like a sudden drop
+    in a sum, so it is excluded when it is clearly incomplete.
+    """
+    res = series.resample(rule).agg(agg)
+    if len(res) < 3:
+        return res
+    first_date, last_date = series.index.min(), series.index.max()
+    if rule == "W":  # weeks end on Sunday; the label is the week's last day
+        start = res.index[0] - pd.Timedelta(days=6)
+        end = res.index[-1]
+        tol = pd.Timedelta(days=2)
+    else:  # "MS": the label is the first day of the month
+        start = res.index[0]
+        end = res.index[-1] + pd.offsets.MonthEnd(0)
+        tol = pd.Timedelta(days=3)
+    keep_first = first_date <= start + tol
+    keep_last = last_date.normalize() >= end.normalize() - tol
+    res = res.iloc[(0 if keep_first else 1) : (len(res) if keep_last else -1)]
+    if agg == "mean":
+        res = res.interpolate(limit_direction="both")
+    return res
+
+
+MIN_PERIODS_FOR_CONFIDENCE = 20
+Z_80 = 1.2816  # an 80% "likely range"
+
+
+def _reliability(metrics: Dict[str, Any], history_periods: int, period: str) -> Dict[str, Any]:
+    """Translate the hold-out error into a label a non-technical user can act on."""
+    mape = metrics.get("mape")
+    if history_periods < MIN_PERIODS_FOR_CONFIDENCE:
+        # A hold-out of a couple of points says almost nothing, so never claim Good/Fair.
+        return {
+            "label": "Rough guide",
+            "mape": mape or None,
+            "note": f"There are only {history_periods} {period}s of history, so treat this as a rough direction.",
+        }
+    if not mape:  # 0.0 means it could not be measured (all-zero actuals)
+        return {"label": "Unknown", "mape": None, "note": "Not enough history to measure how reliable this is."}
+    if mape < 15:
+        return {"label": "Good", "mape": mape, "note": "Past predictions on held-back data were usually close."}
+    if mape < 30:
+        return {"label": "Fair", "mape": mape, "note": "Treat this as a sensible estimate, not an exact number."}
+    return {"label": "Rough guide", "mape": mape, "note": "Your numbers swing a lot, so use this as a rough direction only."}
+
+
 class ForecastingEngine:
     """Orchestrates time-series forecasting across Prophet, Random Forest, and Gradient Boosting."""
 
@@ -299,6 +351,8 @@ class ForecastingEngine:
         frequency: str = "auto",
         model_type: str = "auto",  # prophet, random_forest, gradient_boosting, auto
         confidence_interval: float = 0.95,
+        aggregation: str = "mean",  # "sum" for amounts you add up (revenue), "mean" for rates/prices
+        resample: Optional[str] = None,  # None | "W" (weekly) | "MS" (monthly) roll-up before forecasting
     ) -> Dict[str, Any]:
         if target_column not in df.columns:
             raise ValueError(f"Target column '{target_column}' does not exist in dataset.")
@@ -317,9 +371,20 @@ class ForecastingEngine:
         # 2. Inferred frequency if auto
         inferred_freq = detect_series_frequency(ts_data[date_column]) if frequency == "auto" else frequency
 
-        # Aggregate duplicate timestamps by mean
-        ts_data = ts_data.groupby(date_column)[target_column].mean().reset_index()
+        # Aggregate duplicate timestamps (sum for amounts such as revenue, mean otherwise)
+        agg_mode = "sum" if str(aggregation).lower() == "sum" else "mean"
+        ts_data = ts_data.groupby(date_column)[target_column].agg(agg_mode).reset_index()
         ts_data = ts_data.set_index(date_column)
+
+        if resample in ("W", "MS"):
+            rolled = _rollup_complete_periods(ts_data[target_column], resample, agg_mode)
+            if len(rolled) < 5:
+                raise ValueError(
+                    "There are not enough weeks or months of history to forecast. Try a shorter time step or add more data."
+                )
+            ts_data = rolled.to_frame(target_column)
+            ts_data.index.name = date_column
+            inferred_freq = resample
 
         # 3. Model execution
         selected_model = model_type.lower().strip()
@@ -424,9 +489,44 @@ class ForecastingEngine:
                 "is_forecast": True,
             })
 
+        # Plain-language comparison: the next N periods versus the last N periods
+        window = max(1, min(forecast_horizon, len(historical_points) // 2))
+        reduce = np.sum if agg_mode == "sum" else np.mean
+        recent_value = float(reduce([h["value"] for h in historical_points[-window:]]))
+        forecast_value = float(reduce([p["predicted"] for p in forecast_pts[:window]]))
+        window_change = (
+            round((forecast_value - recent_value) / abs(recent_value) * 100, 1) if recent_value else 0.0
+        )
+        # "Likely range": tree models fit the past almost perfectly, so their own band is far too
+        # narrow. Use the error measured on held-back data instead (never narrower than the model's).
+        rmse = float(forecast_result["metrics"].get("rmse") or 0.0)
+        non_negative = all(h["value"] >= 0 for h in historical_points)
+        floor = (lambda v: max(0.0, v)) if non_negative else (lambda v: v)
+        for p in forecast_pts:
+            half = max((p["upper_bound"] - p["lower_bound"]) / 2.0, Z_80 * rmse)
+            p["likely_low"] = round(floor(p["predicted"] - half), 2)
+            p["likely_high"] = round(p["predicted"] + half, 2)
+        span = math.sqrt(window)
+        window_half = Z_80 * rmse * (span if agg_mode == "sum" else 1.0 / span)
+        period_name = PERIOD_NAMES.get(inferred_freq, "period")
+        summary = {
+            "aggregation": agg_mode,
+            "period": period_name,
+            "periods": window,
+            "recent_value": round(recent_value, 2),
+            "forecast_value": round(forecast_value, 2),
+            "forecast_low": round(floor(forecast_value - window_half), 2),
+            "forecast_high": round(forecast_value + window_half, 2),
+            "change_pct": window_change,
+            "direction": "up" if window_change > 2 else ("down" if window_change < -2 else "flat"),
+            "history_periods": len(historical_points),
+            "reliability": _reliability(forecast_result["metrics"], len(historical_points), period_name),
+        }
+
         return {
             "target_column": target_column,
             "date_column": date_column,
+            "summary": summary,
             "frequency": inferred_freq,
             "forecast_horizon": forecast_horizon,
             "model_used": forecast_result["model_name"],

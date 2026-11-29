@@ -288,6 +288,8 @@ class DataCleaner:
         audit_log: List[str] = []
         initial_score = compute_data_quality_score(df)
         orig_shape = df.shape
+        missing_resolved = 0
+        outliers_treated = 0
 
         for col in df.columns:
             if df[col].dtype == object or str(df[col].dtype) == "string":
@@ -300,42 +302,44 @@ class DataCleaner:
                 converted = pd.to_datetime(df[col], errors="coerce")
                 if converted.notna().sum() > 0:
                     df[col] = converted
-                    audit_log.append(f"Normalized column '{col}' to ISO DateTime format.")
+                    audit_log.append(f"Converted '{col}' to proper dates.")
             except Exception:
                 pass
 
         dup_count = int(df.duplicated().sum())
+        duplicates_removed = dup_count
         if dup_count > 0:
             df = df.drop_duplicates().reset_index(drop=True)
-            audit_log.append(f"Removed {dup_count} exact duplicate rows.")
+            audit_log.append(f"Removed {dup_count} repeated rows (exact copies of another row).")
 
         for col in df.columns:
             missing_count = int(df[col].isna().sum())
             if missing_count == 0:
                 continue
+            missing_resolved += missing_count
 
             if pd.api.types.is_datetime64_any_dtype(df[col]):
                 df[col] = df[col].ffill().bfill()
-                audit_log.append(f"Imputed {missing_count} missing date values in '{col}' using forward/backward fill.")
+                audit_log.append(f"Filled {missing_count} blank dates in '{col}' using the nearest known date.")
             elif pd.api.types.is_numeric_dtype(df[col]) and not is_identifier_column(col, df):
                 skewness = df[col].skew()
                 if pd.notna(skewness) and abs(skewness) > 1.0:
                     median_val = df[col].median()
                     df[col] = df[col].fillna(median_val)
-                    audit_log.append(f"Imputed {missing_count} missing values in '{col}' using median ({median_val:.2f}).")
+                    audit_log.append(f"Filled {missing_count} blanks in '{col}' with the typical value, {median_val:.2f} (the median, which ignores extreme values).")
                 else:
                     mean_val = df[col].mean()
                     df[col] = df[col].fillna(mean_val)
-                    audit_log.append(f"Imputed {missing_count} missing values in '{col}' using mean ({mean_val:.2f}).")
+                    audit_log.append(f"Filled {missing_count} blanks in '{col}' with the average, {mean_val:.2f}.")
             else:
                 mode_series = df[col].mode()
                 if not mode_series.empty and pd.notna(mode_series.iloc[0]):
                     mode_val = mode_series.iloc[0]
                     df[col] = df[col].fillna(mode_val)
-                    audit_log.append(f"Imputed {missing_count} missing values in '{col}' using mode ('{mode_val}').")
+                    audit_log.append(f"Filled {missing_count} blanks in '{col}' with the most common value, '{mode_val}'.")
                 else:
                     df[col] = df[col].fillna("Unknown")
-                    audit_log.append(f"Filled {missing_count} missing values in '{col}' with 'Unknown'.")
+                    audit_log.append(f"Filled {missing_count} blanks in '{col}' with 'Unknown'.")
 
         numeric_cols = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c]) and not is_identifier_column(c, df)]
         for col in numeric_cols:
@@ -356,11 +360,12 @@ class DataCleaner:
             outlier_count = int(outliers.sum())
 
             if outlier_count > 0:
+                outliers_treated += outlier_count
                 lower_p = series.quantile(0.01)
                 upper_p = series.quantile(0.99)
                 df[col] = df[col].clip(lower=lower_p, upper=upper_p)
                 audit_log.append(
-                    f"Capped {outlier_count} outliers in '{col}' to 1st/99th percentiles ({lower_p:.2f} to {upper_p:.2f})."
+                    f"Pulled {outlier_count} unusually high or low values in '{col}' back into the normal range ({lower_p:.2f} to {upper_p:.2f})."
                 )
 
         final_score = compute_data_quality_score(df)
@@ -370,6 +375,9 @@ class DataCleaner:
             "original_shape": list(orig_shape),
             "cleaned_shape": list(df.shape),
             "rows_removed": orig_shape[0] - df.shape[0],
+            "missing_values_resolved": missing_resolved,
+            "duplicates_removed": duplicates_removed,
+            "outliers_treated": outliers_treated,
             "initial_quality_score": initial_score,
             "final_quality_score": final_score,
             "quality_gain": round(final_score["overall_score"] - initial_score["overall_score"], 1),
@@ -409,7 +417,7 @@ class DataCleaner:
                 removed_rows_sample.extend(dropped_df.to_dict(orient="records"))
                 df = df.drop_duplicates(keep=False if strategy == "remove_all" else ("last" if strategy == "keep_last" else "first")).reset_index(drop=True)
                 duplicates_removed += dup_count
-                audit_log.append(f"Removed {dup_count} duplicate rows (strategy: {strategy}).")
+                audit_log.append(f"Removed {dup_count} repeated rows.")
 
         # --- 2. Datetime Parsing & Feature Extraction ---
         dt_conf = config.get("datetime_handling", {})
@@ -423,7 +431,7 @@ class DataCleaner:
                     converted = pd.to_datetime(df[col], errors="coerce")
                     if converted.notna().sum() > 0:
                         df[col] = converted
-                        audit_log.append(f"Standardized Datetime column '{col}' to ISO format.")
+                        audit_log.append(f"Converted '{col}' to proper dates.")
                         
                         if extract_opts:
                             new_cols_created = []
@@ -448,11 +456,11 @@ class DataCleaner:
                                 "type": "datetime_extraction",
                                 "created_columns": new_cols_created,
                             })
-                            audit_log.append(f"Extracted date features from '{col}': {', '.join(new_cols_created)}.")
+                            audit_log.append(f"Added date columns from '{col}': {', '.join(new_cols_created)}.")
 
                         if drop_orig_dt:
                             df = df.drop(columns=[col])
-                            audit_log.append(f"Dropped original Datetime column '{col}'.")
+                            audit_log.append(f"Removed the original date column '{col}'.")
                 except Exception as e:
                     audit_log.append(f"Failed datetime extraction on '{col}': {str(e)}")
 
@@ -482,7 +490,7 @@ class DataCleaner:
                     if num_converted.notna().sum() / len(sample) >= 0.7:
                         df[col] = df[col].apply(coerce_numeric_string)
                         df[col] = pd.to_numeric(df[col], errors="coerce")
-                        audit_log.append(f"Standardized formatted numbers in '{col}' to numeric.")
+                        audit_log.append(f"Cleaned up numbers written with symbols or commas in '{col}'.")
 
         # --- 4. Missing Values Imputation ---
         num_conf = config.get("numerical_handling", {})
@@ -513,7 +521,7 @@ class DataCleaner:
             if col_strat == "drop_col":
                 df = df.drop(columns=[col])
                 changed_columns_info.append({"column": col, "type": "dropped", "reason": "missing_values"})
-                audit_log.append(f"Dropped column '{col}' due to missing value rule.")
+                audit_log.append(f"Removed column '{col}' (your rule: drop columns with blanks).")
                 continue
 
             if col_strat == "drop_rows":
@@ -521,7 +529,7 @@ class DataCleaner:
                 df = df.dropna(subset=[col]).reset_index(drop=True)
                 dropped = before_len - len(df)
                 missing_resolved += missing_cnt
-                audit_log.append(f"Dropped {dropped} rows with missing values in '{col}'.")
+                audit_log.append(f"Removed {dropped} rows that were blank in '{col}'.")
                 continue
 
             # Compute Imputation Values
@@ -538,17 +546,17 @@ class DataCleaner:
             elif col_strat == "forward_fill":
                 df[col] = df[col].ffill().bfill()
                 missing_resolved += missing_cnt
-                audit_log.append(f"Imputed {missing_cnt} missing values in '{col}' using forward-fill.")
+                audit_log.append(f"Filled {missing_cnt} blanks in '{col}' with the last known value above.")
                 continue
             elif col_strat == "backward_fill":
                 df[col] = df[col].bfill().ffill()
                 missing_resolved += missing_cnt
-                audit_log.append(f"Imputed {missing_cnt} missing values in '{col}' using backward-fill.")
+                audit_log.append(f"Filled {missing_cnt} blanks in '{col}' with the next known value below.")
                 continue
             elif col_strat == "interpolate" and pd.api.types.is_numeric_dtype(df[col]):
                 df[col] = df[col].interpolate(method="linear").ffill().bfill()
                 missing_resolved += missing_cnt
-                audit_log.append(f"Imputed {missing_cnt} missing values in '{col}' using linear interpolation.")
+                audit_log.append(f"Filled {missing_cnt} blanks in '{col}' by estimating between the values around them.")
                 continue
 
             if fill_val is not None:
@@ -566,7 +574,7 @@ class DataCleaner:
                     })
                 df[col] = df[col].fillna(fill_val)
                 missing_resolved += missing_cnt
-                audit_log.append(f"Imputed {missing_cnt} missing values in '{col}' using {col_strat} ({fill_val}).")
+                audit_log.append(f"Filled {missing_cnt} blanks in '{col}' with {fill_val} ({col_strat}).")
 
         # --- 5. Outlier Remediation ---
         outlier_conf = config.get("outliers", {})
@@ -632,20 +640,20 @@ class DataCleaner:
                             "impact": "Variance Stabilized",
                         })
                     df[col] = df[col].clip(lower=lower_bound, upper=upper_bound)
-                    audit_log.append(f"Capped {outlier_cnt} outliers in '{col}' ({det_method.upper()}) to bounds [{lower_bound:.2f}, {upper_bound:.2f}].")
+                    audit_log.append(f"Pulled {outlier_cnt} unusual values in '{col}' back into the range {lower_bound:.2f} to {upper_bound:.2f}.")
                 elif treat_method == "remove_rows":
                     df = df[~mask].reset_index(drop=True)
-                    audit_log.append(f"Removed {outlier_cnt} outlier rows in '{col}'.")
+                    audit_log.append(f"Removed {outlier_cnt} rows with unusual values in '{col}'.")
                 elif treat_method == "replace_median":
                     df.loc[mask, col] = df[col].median()
-                    audit_log.append(f"Replaced {outlier_cnt} outliers in '{col}' with median.")
+                    audit_log.append(f"Replaced {outlier_cnt} unusual values in '{col}' with the typical (median) value.")
                 elif treat_method == "replace_mean":
                     df.loc[mask, col] = df[col].mean()
-                    audit_log.append(f"Replaced {outlier_cnt} outliers in '{col}' with mean.")
+                    audit_log.append(f"Replaced {outlier_cnt} unusual values in '{col}' with the average.")
                 elif treat_method == "flag_only":
                     df[f"is_outlier_{col}"] = mask.astype(int)
                     changed_columns_info.append({"column": f"is_outlier_{col}", "type": "outlier_flag"})
-                    audit_log.append(f"Flagged {outlier_cnt} outliers in '{col}' to 'is_outlier_{col}'.")
+                    audit_log.append(f"Marked {outlier_cnt} unusual values in '{col}' in a new column 'is_outlier_{col}'.")
 
         # --- 6. Mathematical Scaling & Transformations ---
         for col in numeric_cols:
@@ -657,24 +665,24 @@ class DataCleaner:
             if trans == "log1p":
                 if (df[col] > -1).all():
                     df[col] = np.log1p(df[col])
-                    audit_log.append(f"Applied Log1p transformation on '{col}'.")
+                    audit_log.append(f"Compressed large values in '{col}' with a log transform so big and small numbers are comparable.")
             elif trans == "standard":
                 std_val = df[col].std()
                 if std_val > 0:
                     df[col] = (df[col] - df[col].mean()) / std_val
-                    audit_log.append(f"Applied Standard Scaling (Z-score) on '{col}'.")
+                    audit_log.append(f"Rescaled '{col}' to a common scale (standard scaling).")
             elif trans == "minmax":
                 rng = df[col].max() - df[col].min()
                 if rng > 0:
                     df[col] = (df[col] - df[col].min()) / rng
-                    audit_log.append(f"Applied Min-Max Scaling [0,1] on '{col}'.")
+                    audit_log.append(f"Rescaled '{col}' to a 0 to 1 scale.")
             elif trans == "robust":
                 q1 = df[col].quantile(0.25)
                 q3 = df[col].quantile(0.75)
                 iqr = q3 - q1
                 if iqr > 0:
                     df[col] = (df[col] - df[col].median()) / iqr
-                    audit_log.append(f"Applied Robust Scaling (IQR) on '{col}'.")
+                    audit_log.append(f"Rescaled '{col}' to a common scale that ignores extreme values.")
 
         # --- 7. Categorical Encoding ---
         global_enc = cat_conf.get("encoding", "none")
@@ -693,17 +701,17 @@ class DataCleaner:
                 dummies = pd.get_dummies(df[col], prefix=col, drop_first=False)
                 df = pd.concat([df.drop(columns=[col]), dummies], axis=1)
                 encoding_info.append({"column": col, "method": "One-Hot Encoding", "created_features": list(dummies.columns)})
-                audit_log.append(f"Applied One-Hot Encoding on '{col}' ({dummies.shape[1]} binary features).")
+                audit_log.append(f"Turned the text categories in '{col}' into {dummies.shape[1]} yes/no columns (one-hot encoding).")
             elif enc == "ordinal" or enc == "label":
                 codes, _ = pd.factorize(df[col])
                 df[col] = codes
                 encoding_info.append({"column": col, "method": "Ordinal Encoding", "created_features": [col]})
-                audit_log.append(f"Applied Ordinal Label Encoding on '{col}'.")
+                audit_log.append(f"Turned the text categories in '{col}' into numbered codes.")
             elif enc == "frequency":
                 freqs = df[col].value_counts(normalize=True)
                 df[col] = df[col].map(freqs).fillna(0.0)
                 encoding_info.append({"column": col, "method": "Frequency Encoding", "created_features": [col]})
-                audit_log.append(f"Applied Frequency Encoding on '{col}'.")
+                audit_log.append(f"Replaced each category in '{col}' with how often it appears.")
 
         # --- 8. Constant Column Removal ---
         if config.get("remove_constant_columns", False):
@@ -711,7 +719,7 @@ class DataCleaner:
                 if df[col].nunique() <= 1:
                     df = df.drop(columns=[col])
                     changed_columns_info.append({"column": col, "type": "dropped", "reason": "constant_column"})
-                    audit_log.append(f"Removed constant column '{col}'.")
+                    audit_log.append(f"Removed '{col}' because every row has the same value.")
 
         final_score = compute_data_quality_score(df)
 
