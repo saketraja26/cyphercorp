@@ -1,5 +1,7 @@
+from urllib.parse import quote
 import io
 import re
+import unicodedata
 from typing import Tuple
 import pandas as pd
 from fastapi.responses import StreamingResponse
@@ -24,7 +26,11 @@ EXPORT_EXTENSIONS = {
 
 def sanitize_download_filename(name: str, export_format: str) -> str:
     """Format and sanitize safe filename for download attachment header."""
-    clean_stem = re.sub(r"[^\w\-_.]", "_", name.strip())
+    # Keep letters and digits of any script, plus combining marks (Hindi vowel signs, accents), and - _ .
+    clean_stem = "".join(
+        ch if (ch.isalnum() or unicodedata.category(ch).startswith("M") or ch in "-_.") else "_"
+        for ch in name.strip()
+    )
     if not clean_stem:
         clean_stem = "dataset_export"
 
@@ -77,8 +83,15 @@ def export_dataframe_to_stream(
 
     buffer.seek(0)
 
+    # HTTP headers must be Latin-1, but dataset names can be in any script (Hindi, Japanese ...).
+    # Send an ASCII fallback plus the RFC 5987 UTF-8 form so browsers still save the real name.
+    ext = EXPORT_EXTENSIONS.get(clean_format, f".{clean_format}")
+    ascii_name = out_filename.encode("ascii", "ignore").decode("ascii")
+    ascii_stem = ascii_name[: -len(ext)] if ascii_name.lower().endswith(ext.lower()) else ascii_name
+    if not re.search(r"[A-Za-z0-9]", ascii_stem):
+        ascii_name = f"dataset_export{ext}"
     headers = {
-        "Content-Disposition": f'attachment; filename="{out_filename}"',
+        "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(out_filename)}",
         "Access-Control-Expose-Headers": "Content-Disposition",
     }
 
