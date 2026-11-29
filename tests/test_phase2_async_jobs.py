@@ -15,7 +15,29 @@ from app.jobs.queue import job_manager, JobStatus
 class TestPhase2AsyncJobs(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from app.auth.dependencies import get_current_user
+
+        # Job status now requires sign-in; authenticate as a stand-in user for these tests.
+        cls._had_override = get_current_user in app.dependency_overrides
+        cls._prev_override = app.dependency_overrides.get(get_current_user)
+        app.dependency_overrides[get_current_user] = lambda: type("U", (), {"id": 1, "is_guest": False})()
+        cls._get_current_user = get_current_user
         cls.client = TestClient(app)
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls._had_override:
+            app.dependency_overrides[cls._get_current_user] = cls._prev_override
+        else:
+            app.dependency_overrides.pop(cls._get_current_user, None)
+
+    def test_job_status_requires_sign_in(self):
+        job = job_manager.create_job("needs_auth")
+        app.dependency_overrides.pop(type(self)._get_current_user, None)
+        try:
+            self.assertIn(TestClient(app).get(f"/jobs/{job.job_id}").status_code, (401, 403))
+        finally:
+            app.dependency_overrides[type(self)._get_current_user] = lambda: type("U", (), {"id": 1, "is_guest": False})()
 
     def test_job_lifecycle_and_background_worker(self):
         job = job_manager.create_job("test_compute")

@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     guest_sessions_per_ip_per_hour: int = 20
     guest_cleanup_interval_seconds: int = 900
 
+    # Connectors: only public remote databases by default (see app/connectors/safety.py).
+    allow_private_connector_hosts: bool = False  # set true only for self-hosted installs on a private network
+    connector_max_rows: int = 100_000
+
     # How many trusted reverse proxies sit in front of this app (Render's edge = 1). Used to read the
     # real client IP from X-Forwarded-For for rate limiting; 0 means use the socket address.
     trusted_proxy_hops: int = 1

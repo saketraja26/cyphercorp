@@ -1,7 +1,9 @@
 from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.engine import make_url
 from app.connectors.base import BaseConnector
+from app.connectors.safety import CONNECT_TIMEOUT_SECONDS
 
 
 class RelationalConnector(BaseConnector):
@@ -13,7 +15,12 @@ class RelationalConnector(BaseConnector):
     def __init__(self, connection_config: Dict[str, Any]):
         super().__init__(connection_config)
         self.db_url = connection_config.get("db_url", "")
-        self.engine = create_engine(self.db_url, echo=False) if self.db_url else None
+        self.engine = None
+        if self.db_url:
+            backend = make_url(self.db_url).get_backend_name()
+            # Remote databases get a connect timeout so a dead host cannot hang a request.
+            connect_args = {"connect_timeout": CONNECT_TIMEOUT_SECONDS} if backend in ("postgresql", "mysql") else {}
+            self.engine = create_engine(self.db_url, echo=False, connect_args=connect_args)
 
     def test_connection(self) -> bool:
         if not self.engine:
@@ -50,14 +57,25 @@ class RelationalConnector(BaseConnector):
         if not self.engine:
             raise ValueError("No valid database connection configured.")
 
+        # Never splice a user-supplied name into SQL: it must be a real table of this database, and is quoted.
+        insp = inspect(self.engine)
+        if table_name not in insp.get_table_names():
+            raise ValueError(f"Table '{table_name}' was not found in this database.")
+        quote = self.engine.dialect.identifier_preparer.quote
+        quoted_table = quote(table_name)
+
         limit_clause = f" LIMIT {int(limit)}" if limit else ""
         where_clause = ""
+        params: Dict[str, Any] = {}
         if incremental_cursor:
             cursor_col = self.config.get("cursor_column", "id")
-            where_clause = f" WHERE {cursor_col} > '{incremental_cursor}'"
+            if cursor_col not in {c["name"] for c in insp.get_columns(table_name)}:
+                raise ValueError(f"Column '{cursor_col}' was not found in table '{table_name}'.")
+            where_clause = f" WHERE {quote(cursor_col)} > :cursor"
+            params["cursor"] = str(incremental_cursor)
 
-        query = f"SELECT * FROM {table_name}{where_clause}{limit_clause}"
-        df = pd.read_sql(query, self.engine)
+        query = text(f"SELECT * FROM {quoted_table}{where_clause}{limit_clause}")
+        df = pd.read_sql(query, self.engine, params=params)
 
         next_cursor = None
         if not df.empty and self.config.get("cursor_column") in df.columns:

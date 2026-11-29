@@ -82,6 +82,32 @@ def guest_upload_limits(user: User) -> tuple[int, int, int] | None:
     )
 
 
+async def enforce_guest_dataset_cap(db: AsyncSession, user: User) -> None:
+    """Guests may only hold a few datasets (set in settings); registered users are not limited here."""
+    limits = guest_upload_limits(user)
+    if not limits:
+        return
+    from sqlalchemy import func
+
+    from app.models.dataset import Dataset
+
+    count = await db.scalar(select(func.count(Dataset.id)).where(Dataset.user_id == user.id))
+    if (count or 0) >= limits[2]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Guest sessions can hold {limits[2]} datasets. Sign in to save more.",
+        )
+
+
+def enforce_guest_rows(user: User, n_rows: int) -> None:
+    limits = guest_upload_limits(user)
+    if limits and n_rows > limits[1]:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Guest sessions are limited to {limits[1]:,} rows. Sign in to upload larger files.",
+        )
+
+
 async def _delete_users(db: AsyncSession, user_ids: list[int]) -> None:
     from app.datasets.storage import get_upload_dir
     from app.models.dataset import Dataset

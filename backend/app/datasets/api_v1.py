@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
+from app.auth.guest import enforce_guest_dataset_cap, enforce_guest_rows, guest_upload_limits
 from app.database.database import get_db
 from app.models.dataset import Dataset
 from app.models.user import User
@@ -78,7 +79,8 @@ async def api_v1_upload(
 
     safe_filename = Path(file.filename).name
     try:
-        file_bytes = await file.read()
+        # read at most one byte past the limit, so an enormous upload cannot exhaust memory before we reject it
+        file_bytes = await file.read(MAX_FILE_SIZE + 1)
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Failed to read file: {str(e)}")
     finally:
@@ -87,10 +89,17 @@ async def api_v1_upload(
     if len(file_bytes) == 0:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
-    if len(file_bytes) > MAX_FILE_SIZE:
-        raise HTTPException(status_code=413, detail="File exceeds 15 MB limit.")
+    guest_limits = guest_upload_limits(current_user)
+    max_size = min(MAX_FILE_SIZE, guest_limits[0]) if guest_limits else MAX_FILE_SIZE
+    if len(file_bytes) > max_size:
+        raise HTTPException(status_code=413, detail=f"File exceeds the {max_size // (1024 * 1024)} MB limit.")
+    await enforce_guest_dataset_cap(db, current_user)
 
-    df, metadata = ingest_file_stream(file_bytes, safe_filename, file.content_type)
+    try:
+        df, metadata = ingest_file_stream(file_bytes, safe_filename, file.content_type)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Data ingestion error: {str(exc)}")
+    enforce_guest_rows(current_user, len(df))
 
     upload_dir = get_upload_dir()
     user_directory = upload_dir / str(current_user.id)

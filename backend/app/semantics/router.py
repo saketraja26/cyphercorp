@@ -38,8 +38,8 @@ async def list_metrics(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Retrieve all registered metric glossary items."""
-    res = await db.execute(select(Metric))
+    """Retrieve the caller's own metric glossary items."""
+    res = await db.execute(select(Metric).where(Metric.user_id == current_user.id))
     return res.scalars().all()
 
 
@@ -71,7 +71,8 @@ async def delete_metric(
     db: AsyncSession = Depends(get_db),
 ):
     """Delete a metric definition."""
-    res = await db.execute(select(Metric).where(Metric.id == metric_id))
+    # Only the owner can delete a metric; others get the same 404 so existence is not revealed.
+    res = await db.execute(select(Metric).where(Metric.id == metric_id, Metric.user_id == current_user.id))
     metric = res.scalar_one_or_none()
     if not metric:
         raise HTTPException(status_code=404, detail="Metric not found.")

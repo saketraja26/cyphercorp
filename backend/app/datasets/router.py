@@ -100,7 +100,8 @@ async def upload_dataset(
 
     # 5. Read uploaded file bytes
     try:
-        file_bytes = await file.read()
+        # read at most one byte past the limit, so an enormous upload cannot exhaust memory before we reject it
+        file_bytes = await file.read(MAX_FILE_SIZE + 1)
     except Exception as read_err:
         raise HTTPException(
             status_code=400,

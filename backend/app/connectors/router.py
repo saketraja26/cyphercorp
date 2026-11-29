@@ -10,7 +10,9 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_registered_user as get_current_user
+from app.config import settings
 from app.connectors.relational import RelationalConnector
+from app.connectors.safety import safe_dataset_filename, validate_external_db_url
 from app.database.database import get_db
 from app.datasets.storage import get_upload_dir
 from app.models.dataset import Dataset
@@ -37,12 +39,20 @@ class SyncDatasetRequest(BaseModel):
     cursor_column: Optional[str] = None
 
 
+def _check_url(db_url: str) -> None:
+    try:
+        validate_external_db_url(db_url, allow_private=settings.allow_private_connector_hosts)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
 @router.post("/test")
 async def test_connector_endpoint(
     payload: TestConnectionRequest,
     current_user: User = Depends(get_current_user),
 ):
     """Test live external database connectivity."""
+    _check_url(payload.db_url)
     connector = RelationalConnector({"db_url": payload.db_url})
 
     # Run synchronous connector in thread pool to avoid blocking event loop
@@ -71,6 +81,7 @@ async def sync_connector_dataset(
     Pull a table from an external relational database and save it as a new Dataset.
     Supports incremental sync via an optional cursor column (e.g. updated_at or primary key).
     """
+    _check_url(payload.db_url)
     connector = RelationalConnector({"db_url": payload.db_url})
 
     # Test connection first
@@ -87,6 +98,7 @@ async def sync_connector_dataset(
             connector.fetch_data,
             table_name=payload.table_name,
             incremental_cursor=None,
+            limit=settings.connector_max_rows + 1,  # one extra row tells us the table was truncated
         )
     except Exception as exc:
         raise HTTPException(
@@ -100,12 +112,17 @@ async def sync_connector_dataset(
             detail=f"Table '{payload.table_name}' returned no data.",
         )
 
+    cap = settings.connector_max_rows
+    truncated = len(df) > cap
+    if truncated:
+        df = df.head(cap)
+
     # Persist to disk
     upload_dir = get_upload_dir()
     user_dir = upload_dir / str(current_user.id)
     user_dir.mkdir(parents=True, exist_ok=True)
 
-    safe_name = payload.dataset_name.replace(" ", "_").replace("/", "_")
+    safe_name = safe_dataset_filename(payload.dataset_name)
     file_path = user_dir / f"{safe_name}.csv"
     counter = 1
     while file_path.exists():
@@ -142,6 +159,7 @@ async def sync_connector_dataset(
         "dataset_name": dataset.name,
         "rows_synced": len(df),
         "columns": list(df.columns),
-        "file_path": str(file_path),
+        "truncated": truncated,
+        "row_limit": cap,
         "last_cursor": str(last_cursor) if last_cursor is not None else None,
     }
