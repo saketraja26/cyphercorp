@@ -63,6 +63,7 @@ def coerce_numeric_string(val: Any) -> Any:
     return val
 
 
+from app.profiling.dates import parse_dates
 from app.profiling.identifiers import is_identifier_column as _canonical_is_id
 
 
@@ -125,11 +126,8 @@ def auto_detect_datetime_columns(df: pd.DataFrame) -> List[str]:
                 val_str = str(val).strip()
                 if len(val_str) < 4:
                     continue
-                try:
-                    pd.to_datetime(val_str, errors="raise")
+                if parse_dates(pd.Series([val_str])).notna().iloc[0]:
                     parsed_count += 1
-                except Exception:
-                    pass
 
             ratio = parsed_count / len(sample)
             if ratio >= 0.75 or (is_date_name and ratio >= 0.50):
@@ -299,7 +297,7 @@ class DataCleaner:
         dt_cols = auto_detect_datetime_columns(df)
         for col in dt_cols:
             try:
-                converted = pd.to_datetime(df[col], errors="coerce")
+                converted = parse_dates(df[col])
                 if converted.notna().sum() > 0:
                     df[col] = converted
                     audit_log.append(f"Converted '{col}' to proper dates.")
@@ -428,7 +426,7 @@ class DataCleaner:
         for col in dt_cols:
             if col in df.columns:
                 try:
-                    converted = pd.to_datetime(df[col], errors="coerce")
+                    converted = parse_dates(df[col])
                     if converted.notna().sum() > 0:
                         df[col] = converted
                         audit_log.append(f"Converted '{col}' to proper dates.")

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import get_current_user
 from app.database.database import get_db
 from app.datasets.samples import SAMPLES
+from app.profiling.dates import looks_like_dates
 from app.datasets.storage import ensure_dataset_file, load_dataset_df
 from app.models.dataset import Dataset
 from app.models.experiment import Experiment
@@ -74,8 +75,7 @@ def has_date_column(df: pd.DataFrame) -> bool:
         if pd.api.types.is_datetime64_any_dtype(df[col]):
             return True
         if df[col].dtype == object and any(k in name for k in ("date", "time", "month", "day")):
-            sample = df[col].dropna().head(50)
-            if len(sample) and pd.to_datetime(sample, errors="coerce").notna().mean() >= 0.9:
+            if looks_like_dates(df[col]):
                 return True
     return False
 

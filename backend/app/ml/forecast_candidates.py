@@ -4,11 +4,11 @@ A first-time user should not have to know which column is the date or which numb
 predict. This ranks the columns, skips identifiers (order_id, customer_id ...), and says
 whether numbers should be added up per period (revenue) or averaged (price).
 """
-import warnings
 from typing import Any
 
 import pandas as pd
 
+from app.profiling.dates import looks_like_dates, parse_dates
 from app.profiling.identifiers import is_identifier_column
 
 # Names that read like amounts you add up, in the order we would offer them first.
@@ -29,13 +29,7 @@ def _is_date_column(df: pd.DataFrame, col: str) -> bool:
         return True
     if pd.api.types.is_numeric_dtype(s) or pd.api.types.is_bool_dtype(s):
         return False
-    sample = s.dropna().head(30)
-    if len(sample) == 0:
-        return False
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")  # pandas warns while probing non-date text columns
-        parsed = pd.to_datetime(sample, errors="coerce")
-    return bool(parsed.notna().mean() >= 0.9)
+    return looks_like_dates(s, min_share=0.9, sample_size=30)
 
 
 def default_aggregation(col: str) -> str:
@@ -73,7 +67,7 @@ def describe_forecast_candidates(df: pd.DataFrame) -> dict[str, Any]:
     recommended_date = date_cols[0] if date_cols else None
     history_days = None
     if recommended_date:
-        dates = pd.to_datetime(df[recommended_date], errors="coerce").dropna()
+        dates = parse_dates(df[recommended_date]).dropna()
         if len(dates):
             history_days = int((dates.max() - dates.min()).days) + 1
 

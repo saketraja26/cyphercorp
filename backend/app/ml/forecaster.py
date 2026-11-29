@@ -7,11 +7,31 @@ from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from scipy import stats
 
+from app.profiling.dates import parse_dates
+
 try:
     from prophet import Prophet  # type: ignore
     PROPHET_AVAILABLE = True
 except Exception:
     PROPHET_AVAILABLE = False
+
+
+def to_pandas_freq(freq: str) -> str:
+    """Translate our frequency codes to ones the installed pandas accepts.
+
+    pandas 2.2 renamed month-end "M" to "ME" and hourly "H" to "h", and pandas 3 removed the old names,
+    so passing "M" or "H" straight through crashes on a current install.
+    """
+    modern = {"M": "ME", "H": "h", "Q": "QE", "A": "YE", "Y": "YE"}.get(freq)
+    for candidate in (modern, freq):
+        if not candidate:
+            continue
+        try:
+            pd.tseries.frequencies.to_offset(candidate)
+            return candidate
+        except Exception:
+            continue
+    return freq
 
 
 def detect_series_frequency(dates: pd.Series) -> str:
@@ -144,7 +164,7 @@ def run_sklearn_forecaster(
 
     # Multi-step recursive future prediction
     last_date = series_df.index[-1]
-    future_dates = pd.date_range(start=last_date, periods=horizon + 1, freq=frequency)[1:]
+    future_dates = pd.date_range(start=last_date, periods=horizon + 1, freq=to_pandas_freq(frequency))[1:]
 
     # Working buffer of target values to compute future lags
     history_vals = list(series_df[target_col].values)
@@ -248,7 +268,7 @@ def run_prophet_forecaster(
 
     val_model = Prophet(interval_width=confidence_level)
     val_model.fit(train_slice)
-    val_future = val_model.make_future_dataframe(periods=len(val_slice), freq=frequency)
+    val_future = val_model.make_future_dataframe(periods=len(val_slice), freq=to_pandas_freq(frequency))
     val_forecast = val_model.predict(val_future)
     val_preds = val_forecast.iloc[-len(val_slice):]["yhat"].values
 
@@ -259,7 +279,7 @@ def run_prophet_forecaster(
     r2 = float(r2_score(val_slice["y"], val_preds)) if len(val_slice) > 2 else 0.0
 
     # Full forecast
-    future = model.make_future_dataframe(periods=horizon, freq=frequency)
+    future = model.make_future_dataframe(periods=horizon, freq=to_pandas_freq(frequency))
     forecast = model.predict(future)
 
     future_rows = forecast.iloc[-horizon:]
@@ -361,7 +381,9 @@ class ForecastingEngine:
 
         # 1. Clean and prepare time-series DataFrame
         ts_data = df[[date_column, target_column]].copy()
-        ts_data[date_column] = pd.to_datetime(ts_data[date_column], errors="coerce")
+        blank_dates = int(ts_data[date_column].isna().sum())
+        ts_data[date_column] = parse_dates(ts_data[date_column])
+        unreadable_dates = int(ts_data[date_column].isna().sum()) - blank_dates  # had text, but not a readable date
         ts_data[target_column] = pd.to_numeric(ts_data[target_column], errors="coerce")
         ts_data = ts_data.dropna().sort_values(by=date_column)
 
@@ -527,6 +549,7 @@ class ForecastingEngine:
             "target_column": target_column,
             "date_column": date_column,
             "summary": summary,
+            "unreadable_date_rows": max(0, unreadable_dates),
             "frequency": inferred_freq,
             "forecast_horizon": forecast_horizon,
             "model_used": forecast_result["model_name"],

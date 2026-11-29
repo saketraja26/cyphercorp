@@ -8,6 +8,7 @@ from pandas.api.types import (
     is_numeric_dtype,
 )
 
+from app.profiling.dates import parse_dates
 from app.profiling.identifiers import is_identifier_column
 
 MAX_CATEGORIES = 10
@@ -233,10 +234,10 @@ def _try_parse_datetime(series: pd.Series) -> pd.Series | None:
             return None
 
         try:
-            parsed = pd.to_datetime(sample, errors="coerce", format="mixed")
+            parsed = parse_dates(sample)
             valid_ratio = parsed.notna().mean()
             if valid_ratio >= 0.8:
-                return pd.to_datetime(series, errors="coerce", format="mixed")
+                return parse_dates(series)
         except Exception:
             return None
 

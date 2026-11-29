@@ -9,7 +9,8 @@ from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from scipy import stats
 
-from app.ml.forecaster import detect_series_frequency
+from app.ml.forecaster import detect_series_frequency, to_pandas_freq
+from app.profiling.dates import parse_dates
 from app.profiling.identifiers import is_identifier_column
 
 from pydantic import BaseModel
@@ -412,7 +413,7 @@ def run_dual_inference(
         ts_df[target_column] = pd.to_numeric(ts_df[target_column], errors="coerce")
 
     # Clean date column
-    parsed_dates = pd.to_datetime(ts_df[date_column], errors="coerce") if date_column in ts_df.columns else pd.Series([pd.NaT] * len(ts_df))
+    parsed_dates = parse_dates(ts_df[date_column]) if date_column in ts_df.columns else pd.Series([pd.NaT] * len(ts_df))
     valid_date_count = int(parsed_dates.notna().sum())
 
     if valid_date_count < 5:
@@ -446,7 +447,7 @@ def run_dual_inference(
         if date_column not in ts_df.columns or ts_df[date_column].isna().sum() > len(ts_df) / 2:
             ts_df[date_column] = pd.date_range(start="2024-01-01", periods=len(ts_df), freq="D")
         else:
-            ts_df[date_column] = pd.to_datetime(ts_df[date_column], errors="coerce").fillna(pd.date_range(start="2024-01-01", periods=len(ts_df), freq="D"))
+            ts_df[date_column] = parse_dates(ts_df[date_column]).fillna(pd.date_range(start="2024-01-01", periods=len(ts_df), freq="D"))
         
         target_s = pd.to_numeric(ts_df[target_column].astype(str).str.replace(r"[\$,% ]", "", regex=True), errors="coerce")
         median_t = float(target_s.median()) if not target_s.dropna().empty else 100.0
@@ -496,7 +497,7 @@ def run_dual_inference(
     z_score = float(stats.norm.ppf((1 + confidence_level) / 2))
 
     last_date = ts_agg.index[-1]
-    future_dates = pd.date_range(start=last_date, periods=forecast_horizon + 1, freq=freq)[1:]
+    future_dates = pd.date_range(start=last_date, periods=forecast_horizon + 1, freq=to_pandas_freq(freq))[1:]
 
     # Base future exogenous averages
     recent_exo_means = {exo: float(ts_agg[exo].iloc[-min(14, len(ts_agg)):].mean()) for exo in exogenous_cols}

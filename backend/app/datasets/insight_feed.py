@@ -25,6 +25,7 @@ from app.datasets.next_step import (
     suggest_target,
 )
 from app.datasets.samples import SAMPLES
+from app.profiling.dates import looks_like_dates, parse_dates
 from app.datasets.storage import ensure_dataset_file, load_dataset_df
 from app.models.dataset import Dataset
 from app.models.user import User
@@ -54,8 +55,7 @@ def _date_column(df: pd.DataFrame) -> Optional[str]:
         if pd.api.types.is_datetime64_any_dtype(df[col]):
             return col
         if df[col].dtype == object and any(k in str(col).lower() for k in ("date", "time")):
-            sample = df[col].dropna().head(50)
-            if len(sample) and pd.to_datetime(sample, errors="coerce").notna().mean() >= 0.9:
+            if looks_like_dates(df[col]):
                 return col
     return None
 
@@ -211,7 +211,7 @@ def _numeric_groups(df, target, features, insights, dataset_id):
 
 def _seasonality(df, target, date_col, insights, dataset_id):
     y = pd.to_numeric(df[target], errors="coerce")
-    dates = pd.to_datetime(df[date_col], errors="coerce")
+    dates = parse_dates(df[date_col])
     ok = y.notna() & dates.notna()
     if ok.sum() < MIN_ROWS:
         return
