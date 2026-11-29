@@ -1,5 +1,6 @@
 import sys
 import logging
+import secrets
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -39,21 +40,36 @@ class Settings(BaseSettings):
     guest_sessions_per_ip_per_hour: int = 20
     guest_cleanup_interval_seconds: int = 900
 
+    # How many trusted reverse proxies sit in front of this app (Render's edge = 1). Used to read the
+    # real client IP from X-Forwarded-For for rate limiting; 0 means use the socket address.
+    trusted_proxy_hops: int = 1
+
     model_config = SettingsConfigDict(
         env_file=[str(_ENV_PATH), ".env", "backend/.env"],
         extra="ignore",
     )
 
+    jwt_secret_is_ephemeral: bool = False
+
     def warn_if_insecure(self) -> None:
-        """Log a loud warning if the JWT secret has not been changed from the default."""
-        if self.jwt_secret_key == _DEFAULT_JWT_SECRET:
+        """Log a loud warning if no real JWT secret was configured."""
+        if self.jwt_secret_is_ephemeral:
             print(
                 "\n" + "=" * 70 + "\n"
-                "⚠️  SECURITY WARNING: JWT_SECRET_KEY is set to the insecure default.\n"
-                "   Set a strong JWT_SECRET_KEY environment variable before deploying!\n"
+                "SECURITY WARNING: JWT_SECRET_KEY is not set (or is the public default).\n"
+                "A random secret is being used for this process only, so everyone is signed out\n"
+                "whenever the server restarts. Set a long random JWT_SECRET_KEY environment variable.\n"
                 + "=" * 70 + "\n",
                 file=sys.stderr,
             )
 
+    def ensure_secure_jwt_secret(self) -> None:
+        """The default secret is public (it is in the source code), so anyone could forge tokens with it,
+        including admin tokens. Never use it: fall back to a random per-process secret instead."""
+        if not self.jwt_secret_key or self.jwt_secret_key == _DEFAULT_JWT_SECRET:
+            self.jwt_secret_key = secrets.token_urlsafe(64)
+            self.jwt_secret_is_ephemeral = True
+
 
 settings = Settings()
+settings.ensure_secure_jwt_secret()

@@ -8,6 +8,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
+from app.auth.ratelimit import (
+    GOOGLE_PER_IP,
+    REGISTER_PER_IP,
+    check_counted,
+    check_login_allowed,
+    client_ip,
+    record_login_failure,
+    record_login_success,
+)
 from app.auth.schemas import (
     ChangePasswordRequest,
     GoogleLoginRequest,
@@ -47,8 +56,10 @@ router = APIRouter(
 )
 async def register(
     data: RegisterRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
+    check_counted(REGISTER_PER_IP, client_ip(request), "Too many sign-ups from this network. Please try again later.")
     email_clean = data.email.lower().strip()
     result = await db.execute(
         select(User).where(
@@ -99,9 +110,12 @@ async def register(
 )
 async def login(
     data: LoginRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     identifier = data.email.lower().strip()
+    ip = client_ip(request)
+    check_login_allowed(ip, identifier)
 
     # 1. Automatic Admin Account Detection
     expected_username = (settings.admin_username or "").lower().strip()
@@ -117,6 +131,7 @@ async def login(
         # Use timing-safe comparison to prevent timing attacks
         password_matches = secrets.compare_digest(data.password, expected_password)
         if is_admin_id and password_matches:
+            record_login_success(ip, identifier)
             expire = datetime.now(timezone.utc) + timedelta(hours=24)
             payload = {
                 "sub": "admin",
@@ -146,6 +161,7 @@ async def login(
     user = result.scalar_one_or_none()
 
     if not user or user.is_guest:
+        record_login_failure(ip, identifier)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
@@ -157,11 +173,13 @@ async def login(
     )
 
     if not is_valid:
+        record_login_failure(ip, identifier)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
 
+    record_login_success(ip, identifier)
     access_token = create_access_token(user.id)
 
     return {
@@ -207,9 +225,7 @@ async def start_guest_session(
             detail="Guest mode is disabled.",
         )
 
-    fwd = request.headers.get("x-forwarded-for", "")
-    ip = fwd.split(",")[0].strip() or (request.client.host if request.client else "unknown")
-    check_guest_rate_limit(ip)
+    check_guest_rate_limit(client_ip(request))
 
     user = await create_guest_user(db)
     return {
@@ -304,8 +320,10 @@ async def upgrade_guest(
 )
 async def google_auth(
     data: GoogleLoginRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
+    check_counted(GOOGLE_PER_IP, client_ip(request), "Too many sign-in attempts. Please try again in a few minutes.")
     if not data.credential:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

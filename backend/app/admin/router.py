@@ -2,12 +2,13 @@ import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from jose import jwt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.admin.dependencies import get_admin_user
+from app.auth.ratelimit import check_login_allowed, client_ip, record_login_failure, record_login_success
 from app.admin.schemas import (
     AdminLoginRequest,
     AdminLoginResponse,
@@ -37,7 +38,10 @@ VALID_PROVIDERS = {"auto", "openai", "gemini"}
 @router.post("/login", response_model=AdminLoginResponse)
 async def admin_login(
     data: AdminLoginRequest,
+    request: Request,
 ):
+    ip = client_ip(request)
+    check_login_allowed(ip, "admin")
     expected_username = (settings.admin_username or "").strip()
     expected_password = settings.admin_password or ""
 
@@ -49,10 +53,13 @@ async def admin_login(
 
     # Use timing-safe comparison to prevent timing attacks
     if not secrets.compare_digest(data.username, expected_username) or not secrets.compare_digest(data.password, expected_password):
+        record_login_failure(ip, "admin")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid admin credentials.",
         )
+
+    record_login_success(ip, "admin")
 
     # Issue a short-lived admin JWT (24 hours)
     expire = datetime.now(timezone.utc) + timedelta(hours=24)
